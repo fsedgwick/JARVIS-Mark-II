@@ -1,0 +1,252 @@
+package com.google.ai.edge.gallery.ui.common.asr
+
+import android.os.SystemClock
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import com.google.ai.edge.gallery.ui.common.OnAppBackgroundedEffect
+import com.google.ai.edge.gallery.ui.common.PermissionAccessKind
+import com.google.ai.edge.gallery.ui.common.rememberPermissionAccessState
+import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackController
+import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+private val jarvisWakeWord = Regex(
+    "^\\s*hey[\\s,.-]+jarvis\\b[\\s,.:!?-]*",
+    RegexOption.IGNORE_CASE
+)
+
+@Composable
+fun JarvisHandsFreeControls(
+    viewModel: ChatAsrDictationViewModel,
+    ttsController: TtsPlaybackController?,
+    assistantBusy: Boolean,
+    onQuestion: (String) -> Unit
+): Boolean {
+
+    var enabled by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+
+    val latestOnQuestion by rememberUpdatedState(onQuestion)
+
+    val permission = rememberPermissionAccessState(
+        PermissionAccessKind.MICROPHONE
+    )
+
+    val voiceBusy = if (ttsController != null) {
+        val playback by ttsController.playbackState.collectAsState()
+
+        playback == TtsPlaybackState.PLAYING ||
+            playback == TtsPlaybackState.PAUSED
+    } else {
+        false
+    }
+
+    OnAppBackgroundedEffect {
+        if (enabled) {
+            enabled = false
+            viewModel.cancel()
+        }
+    }
+
+    LaunchedEffect(enabled, assistantBusy, voiceBusy, viewModel) {
+
+        if (!enabled || assistantBusy || voiceBusy) {
+            return@LaunchedEffect
+        }
+
+        var activated = false
+        var ownsSession = false
+
+        try {
+            delay(1000)
+
+            while (isActive && enabled) {
+
+                if (viewModel.isDictatingOrPending) {
+                    delay(250)
+                    continue
+                }
+
+                status = if (activated) {
+                    "LISTENING FOR YOUR QUESTION"
+                } else {
+                    "SAY HEY JARVIS"
+                }
+
+                var result: String? = null
+                var failed = false
+                var heardSpeech = false
+                var previousTranscript = ""
+                var recordingStarted = 0L
+
+                val sessionStarted = SystemClock.elapsedRealtime()
+                var lastActivity = sessionStarted
+
+                ownsSession = true
+
+                viewModel.start { transcript, error ->
+                    result = transcript
+                    failed = error
+                }
+
+                delay(100)
+
+                while (
+                    isActive &&
+                    viewModel.isDictatingOrPending &&
+                    result == null
+                ) {
+
+                    val now = SystemClock.elapsedRealtime()
+                    val state = viewModel.uiState.value
+
+                    if (state.isDictating) {
+
+                        if (recordingStarted == 0L) {
+                            recordingStarted = now
+                            lastActivity = now
+                        }
+
+                        if (
+                            state.audioLevel > 0.12f ||
+                            state.transcript != previousTranscript
+                        ) {
+                            heardSpeech = true
+                            lastActivity = now
+                        }
+
+                        previousTranscript = state.transcript
+
+                        val silenceDetected =
+                            heardSpeech && now - lastActivity >= 1600
+
+                        val timeLimit =
+                            now - recordingStarted >= 20000
+
+                        if (silenceDetected || timeLimit) {
+
+                            viewModel.finishAndSend { transcript ->
+                                result = transcript
+                            }
+
+                            var waited = 0
+
+                            while (
+                                viewModel.isDictatingOrPending &&
+                                result == null &&
+                                waited < 6000
+                            ) {
+                                delay(100)
+                                waited += 100
+                            }
+
+                            break
+                        }
+
+                    } else if (now - sessionStarted >= 20000) {
+                        failed = true
+                        break
+                    }
+
+                    delay(100)
+                }
+
+                if (viewModel.isDictatingOrPending) {
+                    viewModel.cancel()
+                }
+
+                ownsSession = false
+
+                if (failed) {
+                    status = "Speech recognition unavailable"
+                    enabled = false
+                    break
+                }
+
+                val transcript = result.orEmpty().trim()
+                val wakeWord = jarvisWakeWord.find(transcript)
+
+                val question = when {
+
+                    wakeWord != null -> {
+                        activated = true
+                        transcript.substring(
+                            wakeWord.range.last + 1
+                        ).trim()
+                    }
+
+                    activated -> {
+                        transcript
+                    }
+
+                    else -> {
+                        ""
+                    }
+                }
+
+                if (activated && question.isNotBlank()) {
+
+                    activated = false
+                    status = "PROCESSING"
+
+                    latestOnQuestion(question)
+
+                    delay(1500)
+
+                } else if (activated && transcript.isBlank()) {
+                    activated = false
+                }
+
+                delay(400)
+            }
+
+        } finally {
+            if (ownsSession) {
+                viewModel.cancel()
+            }
+        }
+    }
+
+    Column {
+
+        TextButton(
+            onClick = {
+                if (enabled) {
+                    enabled = false
+                    viewModel.cancel()
+                    status = ""
+                } else {
+                    permission.requestOrRun {
+                        enabled = true
+                        status = "SAY HEY JARVIS"
+                    }
+                }
+            }
+        ) {
+            Text(
+                if (enabled) {
+                    "HANDS-FREE: ON"
+                } else {
+                    "HANDS-FREE: OFF"
+                }
+            )
+        }
+
+        if (enabled) {
+            Text(
+                when {
+                    voiceBusy -> "JARVIS SPEAKING"
+                    assistantBusy -> "PROCESSING"
+                    else -> status
+                }
+            )
+        } else if (status.isNotBlank()) {
+            Text(status)
+        }
+    }
+
+    return enabled
+}
