@@ -511,7 +511,7 @@ internal constructor(
    */
   val currentWordIndex: StateFlow<Int?> = _currentWordIndex.asStateFlow()
 
-  private val _playbackSpeed = MutableStateFlow(1.0f)
+  private val _playbackSpeed = MutableStateFlow(1.25f)
   /** Requested playback rate multiplier. */
   val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
 
@@ -829,7 +829,12 @@ internal constructor(
       }
       queuedAutoPlayMessage = null
     }
-    streamingMessageId = if (isDone) null else messageId
+   streamingMessageId = if (isDone) null else messageId
+
+// Wait for JARVIS to finish generating before speaking.
+if (capabilityName == "llm_chat" && !isDone) {
+  return
+}
     val speakable = segmentSpeakableText(text, includeIncompleteTail = isDone)
     val chunks = speakable.sentences
 
