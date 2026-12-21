@@ -220,15 +220,38 @@ fun GalleryNavHost(
         modelManagerViewModel = modelManagerViewModel,
         tosViewModel = tosViewModel,
         enableAnimation = enableHomeScreenAnimation,
-        navigateToTaskScreen = { task ->
-          pickedTask = task
-          enableModelListAnimation = true
-          navController.navigate(ROUTE_MODEL_LIST)
-          firebaseAnalytics?.logEvent(
-            GalleryEvent.CAPABILITY_SELECT.id,
-            Bundle().apply { putString("capability_name", task.id) },
-          )
-        },
+navigateToTaskScreen = { task ->
+  pickedTask = task
+  enableModelListAnimation = true
+
+  val currentState = modelManagerViewModel.uiState.value
+
+  val jarvisModel = task.models.firstOrNull { model ->
+    model.name.equals("Gemma-4-E2B-it", ignoreCase = true) &&
+      currentState.modelDownloadStatus[model.name]?.status ==
+        ModelDownloadStatusType.SUCCEEDED
+  }
+
+  if (
+    task.id == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
+    jarvisModel != null
+  ) {
+    modelManagerViewModel.selectModel(jarvisModel)
+
+    navController.navigate(
+      modelRoute(task.id, jarvisModel.name)
+    )
+  } else {
+    navController.navigate(ROUTE_MODEL_LIST)
+  }
+
+  firebaseAnalytics?.logEvent(
+    GalleryEvent.CAPABILITY_SELECT.id,
+    Bundle().apply {
+      putString("capability_name", task.id)
+    },
+  )
+},
         onModelsClicked = { navController.navigate(ROUTE_MODEL_MANAGER) },
         onNotificationsClicked = { navController.navigate(ROUTE_NOTIFICATIONS) },
         modifier = modifier,
