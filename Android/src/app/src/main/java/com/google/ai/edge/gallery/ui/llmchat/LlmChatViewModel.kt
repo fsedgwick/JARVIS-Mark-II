@@ -403,7 +403,7 @@ val request =
     query = enhancedQuery,
     attachments = attachments,
     metadata = metadata
-  )ta = metadata)
+  )
 
         val executionContext = AgentExecutionContext()
 
