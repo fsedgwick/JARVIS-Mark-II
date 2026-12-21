@@ -665,9 +665,36 @@ fun ChatPanel(
 
             val asrDictationViewModel =
                 rememberChatAsrDictationViewModel(context)
-
+  val jarvisHandsFreeEnabled =
+    if (
+        task.id == BuiltInTaskId.LLM_CHAT &&
+        asrDictationViewModel != null
+    ) {
+        com.google.ai.edge.gallery.ui.common.asr.JarvisHandsFreeControls(
+            viewModel = asrDictationViewModel,
+            ttsController = ttsController,
+            assistantBusy =
+                uiState.inProgress ||
+                uiState.isResettingSession ||
+                uiState.preparing ||
+                modelInitStatus !is Model.InitializationStatus.Initialized,
+            onQuestion = { question ->
+                onSendMessage(
+                    selectedModel,
+                    listOf(
+                        ChatMessageText(
+                            content = question,
+                            side = ChatSide.USER
+                        )
+                    )
+                )
+            }
+        )
+    } else {
+        false
+    }
             val asrDictationUiState =
-                if (asrDictationViewModel != null) {
+              if (asrDictationViewModel != null && !jarvisHandsFreeEnabled) {
                     asrDictationViewModel.uiState
                         .collectAsStateWithLifecycle().value
                 } else {
@@ -1771,10 +1798,9 @@ fun ChatPanel(
                     asrDictationUiState =
                         asrDictationUiState,
 
-                    onStartAsrDictation =
-                        asrDictationViewModel?.let { vm ->
-                            vm::start
-                        },
+                   onStartAsrDictation =
+    if (jarvisHandsFreeEnabled) null
+    else asrDictationViewModel?.let { vm -> vm::start },
 
                     onFinishAsrDictation =
                         asrDictationViewModel?.let { vm ->
