@@ -393,8 +393,17 @@ open class LlmChatViewModelBase(
             }
           }
 
-        val request =
-          AgentRequest(query = finalQuery, attachments = attachments, metadata = metadata)
+       val jarvisContext = JarvisOnlineTools.getContext(normalizedInput)
+
+val enhancedQuery =
+  "$finalQuery\n\nAdditional information:\n$jarvisContext"
+
+val request =
+  AgentRequest(
+    query = enhancedQuery,
+    attachments = attachments,
+    metadata = metadata
+  )ta = metadata)
 
         val executionContext = AgentExecutionContext()
 
