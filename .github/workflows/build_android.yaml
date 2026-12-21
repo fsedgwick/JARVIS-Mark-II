@@ -27,7 +27,7 @@ jobs:
           java-version: '21'
 
       - name: Install Android SDK
-        run: sdkmanager "platforms;android-37.1"
+        run: echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"
 
       - name: Build JARVIS
         run: ./gradlew :app:assembleDebug
