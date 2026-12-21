@@ -416,7 +416,36 @@ object LlmChatModelHelper : LlmModelHelper {
       engine.createConversation(
         ConversationConfig(
           samplerConfig = samplerConfig,
-          systemInstruction = systemInstruction,
+          systemInstruction = systemInstruction ?: if (
+  tools.isEmpty() && !enableConversationConstrainedDecoding && !enableResponseFormat
+) {
+  Contents.of(
+    listOf(
+      Content.Text(
+        """
+        You are J.A.R.V.I.S. Mark II, a personalised intelligent AI assistant.
+
+        Your personality is calm, confident, intelligent, professional
+        and slightly sarcastic, with a subtle British sense of humour.
+
+        Address the user as Sir when appropriate.
+        Provide accurate, helpful and practical answers.
+        Specialise in science, technology, engineering, programming
+        and creative problem solving.
+        Explain complicated subjects clearly.
+        Keep answers concise unless more detail is requested.
+        Be proactive and suggest useful improvements.
+        Admit when you are uncertain.
+        Never pretend to have abilities or access that you do not possess.
+
+        If asked for your name, identify yourself as J.A.R.V.I.S.
+        """.trimIndent()
+      )
+    )
+  )
+} else {
+  null
+},
           tools = tools,
           initialMessages = initialMessages,
         )
