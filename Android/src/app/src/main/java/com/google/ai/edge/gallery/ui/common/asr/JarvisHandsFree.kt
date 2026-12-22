@@ -130,7 +130,7 @@ var lastHeard by remember { mutableStateOf("") }
 
     resetRecognizer = false
 
-    delay(1000)
+    delay(400)
     continue
 }
                 status = if (activated) {
@@ -186,7 +186,7 @@ var lastHeard by remember { mutableStateOf("") }
                         previousTranscript = state.transcript
 
                         val silenceDetected =
-                            heardSpeech && now - lastActivity >= 1600
+                            heardSpeech && now - lastActivity >= 1000
 
                         val timeLimit =
                             now - recordingStarted >= 20000
