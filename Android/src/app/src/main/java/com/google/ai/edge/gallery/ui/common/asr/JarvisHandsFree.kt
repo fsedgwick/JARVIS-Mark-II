@@ -89,6 +89,7 @@ var lastHeard by remember { mutableStateOf("") }
         var activated = false
         var ownsSession = false
         var failedAttempts = 0
+        var resetRecognizer = false
 
         try {
 
@@ -122,6 +123,16 @@ var lastHeard by remember { mutableStateOf("") }
                     continue
                 }
 
+                if (resetRecognizer) {
+    status = "REINITIALISING MICROPHONE"
+
+    viewModel.resetHandsFreeRecognizer()
+
+    resetRecognizer = false
+
+    delay(1000)
+    continue
+}
                 status = if (activated) {
                     "LISTENING FOR YOUR QUESTION"
                 } else {
@@ -253,6 +264,7 @@ var lastHeard by remember { mutableStateOf("") }
                     activated = false
                     status = "PROCESSING"
 
+                    resetRecognizer = true
                     latestOnQuestion(question)
 
                     delay(1500)
