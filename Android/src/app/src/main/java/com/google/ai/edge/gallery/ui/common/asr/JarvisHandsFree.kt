@@ -30,6 +30,7 @@ fun JarvisHandsFreeControls(
     var status by remember { mutableStateOf("") }
 
     val latestOnQuestion by rememberUpdatedState(onQuestion)
+    val latestAssistantBusy by rememberUpdatedState(assistantBusy)
 
     val permission = rememberPermissionAccessState(
         PermissionAccessKind.MICROPHONE
@@ -51,19 +52,50 @@ fun JarvisHandsFreeControls(
         }
     }
 
-    LaunchedEffect(enabled, assistantBusy, voiceBusy, viewModel) {
+    LaunchedEffect(enabled, viewModel, ttsController) {
 
-        if (!enabled || assistantBusy || voiceBusy) {
+        if (!enabled) {
             return@LaunchedEffect
+        }
+
+        fun isBusy(): Boolean {
+            val playback = ttsController?.playbackState?.value
+
+            return latestAssistantBusy ||
+                playback == TtsPlaybackState.PLAYING ||
+                playback == TtsPlaybackState.PAUSED
         }
 
         var activated = false
         var ownsSession = false
+        var failedAttempts = 0
 
         try {
+
             delay(1000)
 
             while (isActive && enabled) {
+
+                if (isBusy()) {
+
+                    activated = false
+
+                    if (ownsSession) {
+                        viewModel.cancel()
+                        ownsSession = false
+                    }
+
+                    while (
+                        isActive &&
+                        enabled &&
+                        isBusy()
+                    ) {
+                        delay(200)
+                    }
+
+                    delay(1000)
+                    continue
+                }
 
                 if (viewModel.isDictatingOrPending) {
                     delay(250)
@@ -96,6 +128,8 @@ fun JarvisHandsFreeControls(
 
                 while (
                     isActive &&
+                    enabled &&
+                    !isBusy() &&
                     viewModel.isDictatingOrPending &&
                     result == null
                 ) {
@@ -135,6 +169,9 @@ fun JarvisHandsFreeControls(
                             var waited = 0
 
                             while (
+                                isActive &&
+                                enabled &&
+                                !isBusy() &&
                                 viewModel.isDictatingOrPending &&
                                 result == null &&
                                 waited < 6000
@@ -160,11 +197,27 @@ fun JarvisHandsFreeControls(
 
                 ownsSession = false
 
-                if (failed) {
-                    status = "Speech recognition unavailable"
-                    enabled = false
-                    break
+                if (!enabled || isBusy()) {
+                    activated = false
+                    continue
                 }
+
+                if (failed) {
+
+                    failedAttempts++
+
+                    if (failedAttempts >= 3) {
+                        status = "MICROPHONE ERROR - ENABLE AGAIN"
+                        enabled = false
+                        break
+                    }
+
+                    status = "RESTARTING MICROPHONE"
+                    delay(1500)
+                    continue
+                }
+
+                failedAttempts = 0
 
                 val transcript = result.orEmpty().trim()
                 val wakeWord = jarvisWakeWord.find(transcript)
@@ -173,6 +226,7 @@ fun JarvisHandsFreeControls(
 
                     wakeWord != null -> {
                         activated = true
+
                         transcript.substring(
                             wakeWord.range.last + 1
                         ).trim()
