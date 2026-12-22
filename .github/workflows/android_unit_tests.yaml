@@ -1,0 +1,50 @@
+
+name: Android Unit Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Android/**'
+      - '.github/workflows/android_unit_tests.yaml'
+  pull_request:
+    paths:
+      - 'Android/**'
+      - '.github/workflows/android_unit_tests.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit_tests:
+    name: Run JVM unit tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ./Android/src
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK
+        run: echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: Android/src/app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore

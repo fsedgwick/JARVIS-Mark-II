@@ -11,6 +11,36 @@ import java.time.ZonedDateTime
 
 object JarvisOnlineTools {
 
+    private val weatherRequestRegex = Regex(
+        """(?i)^\s*(?:weather\b|(?:what|how|tell me|check|show me|give me).*\bweather\b)"""
+    )
+
+    private val cityAfterPrepositionRegex = Regex(
+        """(?i)\b(?:in|for|at)\s+(.+)$"""
+    )
+
+    private val cityAfterWeatherRegex = Regex(
+        """(?i)^\s*weather\s+(.+)$"""
+    )
+
+    private val cityNoiseWordsRegex = Regex(
+        """(?i)\b(today|tomorrow|please|right now)\b"""
+    )
+
+    internal fun isWeatherRequest(question: String): Boolean =
+        weatherRequestRegex.containsMatchIn(question)
+
+    internal fun extractCity(question: String): String {
+        val locationMatch = cityAfterPrepositionRegex.find(question)
+        val directMatch = cityAfterWeatherRegex.find(question)
+
+        return (locationMatch?.groupValues?.get(1)
+            ?: directMatch?.groupValues?.get(1)
+            ?: "")
+            .replace(cityNoiseWordsRegex, "")
+            .trim(' ', '?', '.', '!')
+    }
+
     private fun getJson(address: String): JSONObject {
         val connection =
             URL(address).openConnection() as HttpURLConnection
@@ -41,30 +71,11 @@ object JarvisOnlineTools {
 
             var context = "Device date and time: $dateTime"
 
-            val weatherRequest = Regex(
-                """(?i)^\s*(?:weather\b|(?:what|how|tell me|check|show me|give me).*\bweather\b)"""
-            )
-
-            if (!weatherRequest.containsMatchIn(question)) {
+            if (!isWeatherRequest(question)) {
                 return@withContext context
             }
 
-            val locationMatch = Regex(
-                """(?i)\b(?:in|for|at)\s+(.+)$"""
-            ).find(question)
-
-            val directMatch = Regex(
-                """(?i)^\s*weather\s+(.+)$"""
-            ).find(question)
-
-            val city = (locationMatch?.groupValues?.get(1)
-                ?: directMatch?.groupValues?.get(1)
-                ?: "")
-                .replace(
-                    Regex("""(?i)\b(today|tomorrow|please|right now)\b"""),
-                    ""
-                )
-                .trim(' ', '?', '.', '!')
+            val city = extractCity(question)
 
             if (city.isBlank()) {
                 return@withContext context +

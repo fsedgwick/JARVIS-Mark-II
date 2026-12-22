@@ -18,6 +18,24 @@ private val jarvisWakeWord = Regex(
     RegexOption.IGNORE_CASE
 )
 
+internal data class JarvisHeardQuestion(val activated: Boolean, val question: String)
+
+internal fun resolveJarvisQuestion(transcript: String, activated: Boolean): JarvisHeardQuestion {
+    val wakeWord = jarvisWakeWord.find(transcript)
+
+    return when {
+
+        wakeWord != null -> JarvisHeardQuestion(
+            activated = true,
+            question = transcript.substring(wakeWord.range.last + 1).trim()
+        )
+
+        activated -> JarvisHeardQuestion(activated = true, question = transcript)
+
+        else -> JarvisHeardQuestion(activated = false, question = "")
+    }
+}
+
 @Composable
 fun JarvisHandsFreeControls(
     viewModel: ChatAsrDictationViewModel,
@@ -223,26 +241,10 @@ var lastHeard by remember { mutableStateOf("") }
 
                 val transcript = result.orEmpty().trim()
                 lastHeard = transcript.ifBlank { "(No speech recognised)" }
-                val wakeWord = jarvisWakeWord.find(transcript)
 
-                val question = when {
-
-                    wakeWord != null -> {
-                        activated = true
-
-                        transcript.substring(
-                            wakeWord.range.last + 1
-                        ).trim()
-                    }
-
-                    activated -> {
-                        transcript
-                    }
-
-                    else -> {
-                        ""
-                    }
-                }
+                val resolved = resolveJarvisQuestion(transcript, activated)
+                activated = resolved.activated
+                val question = resolved.question
 
                 if (activated && question.isNotBlank()) {
 
