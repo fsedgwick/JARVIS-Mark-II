@@ -99,7 +99,11 @@ var lastHeard by remember { mutableStateOf("") }
 
                 if (isBusy()) {
 
-                    activated = false
+                    // Don't clear conversation state here: becoming busy right after we triggered a
+                    // question is the normal flow (JARVIS is now answering it), and we want to keep
+                    // listening for a follow-up without the wake word once it's done. If there's no
+                    // follow-up, the shorter follow-up listening window above naturally falls back to
+                    // requiring "Hey Jarvis" again.
 
                     if (ownsSession) {
                         viewModel.cancel()
