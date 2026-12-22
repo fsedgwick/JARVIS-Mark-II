@@ -71,6 +71,8 @@ constructor(
   private val _uiState = MutableStateFlow(ChatAsrDictationUiState())
   val uiState: StateFlow<ChatAsrDictationUiState> = _uiState.asStateFlow()
 
+  var lastDictationError: String? = null
+    private set
   private var sessionJob: Job? = null
   private var activeService: AsrService? = null
   private var onFinished: ((String) -> Unit)? = null
@@ -109,6 +111,7 @@ constructor(
       }
       return
     }
+    lastDictationError = null
     ttsPlaybackController.stop()
     onFinished = null
     this.onEndedBySession = onEndedBySession
@@ -136,6 +139,8 @@ constructor(
           },
         )
       } catch (e: CancellationException) {
+        lastDictationError =
+    "${e.javaClass.simpleName}: ${e.message}"
         throw e
       } catch (e: Exception) {
         if (!prepared) {
