@@ -28,6 +28,8 @@ fun JarvisHandsFreeControls(
 
     var enabled by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    val recognitionState by viewModel.uiState.collectAsState()
+var lastHeard by remember { mutableStateOf("") }
 
     val latestOnQuestion by rememberUpdatedState(onQuestion)
     val latestAssistantBusy by rememberUpdatedState(assistantBusy)
@@ -220,6 +222,7 @@ fun JarvisHandsFreeControls(
                 failedAttempts = 0
 
                 val transcript = result.orEmpty().trim()
+                lastHeard = transcript.ifBlank { "(No speech recognised)" }
                 val wakeWord = jarvisWakeWord.find(transcript)
 
                 val question = when {
@@ -300,6 +303,12 @@ fun JarvisHandsFreeControls(
         } else if (status.isNotBlank()) {
             Text(status)
         }
+    }
+
+     if (enabled) {
+        Text("Recording: ${recognitionState.isDictating}")
+        Text("Live: ${recognitionState.transcript}")
+        Text("Last heard: $lastHeard")
     }
 
     return enabled
