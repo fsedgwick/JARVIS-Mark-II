@@ -1,0 +1,126 @@
+# J.A.R.V.I.S. Mark II — project handover
+
+Initial handover: 22 December 2026. Based on prior project conversations and a read-only review of relevant files on the default branch. This captures context rather than a full code audit. Reinspect the checkout and verify current behaviour before changing anything.
+
+## Goal and product direction
+
+Create an original JARVIS-style Android personal assistant, initially on a tablet or phone, eventually portable with wireless earbuds and potentially a wearable form factor. Core AI and ordinary conversations should work locally without a recurring AI subscription. Network-dependent information should be optional and work when Wi-Fi or mobile data is available.
+
+Experience: calm, professional, brief, natural conversation; occasional "Sir"; subtle British humour; an original dark navy/cyan HUD-like visual identity. The user wants an assistant, not simply a renamed model gallery. Keep the useful open-source inference components and provide a distinct user-facing workflow.
+
+## Repository and development environment
+
+- Repository: https://github.com/fsedgwick/JARVIS-Mark-II
+- Default branch: `main`.
+- Fork of Google AI Edge Gallery; retain the original open-source license notices and required third-party/model attributions.
+- Android app Gradle root: `Android/src`; app module: `:app`.
+- Kotlin, Jetpack Compose/Material 3, Hilt, coroutines/StateFlow; existing LiteRT-LM inference, ASR/TTS service providers, and model manager. Do not assume all upstream models/tools are active for JARVIS.
+- Current namespace: `com.google.ai.edge.gallery`. Application ID: `com.jarvis.markii`. Version in inspected build file: 1.0.25 (60).
+- Current compile SDK 37.1, target SDK 37, minimum SDK 31 (Android 12). Java 21 for CI, Gradle 9.3.1, AGP 9.1.1, Kotlin 2.2.21 in catalog. Verify these rather than arbitrarily downgrading to address tooling warnings.
+- Build: `cd Android/src && ./gradlew :app:assembleDebug`.
+- JVM tests: `cd Android/src && ./gradlew :app:testDebugUnitTest`.
+- Build workflow: https://github.com/fsedgwick/JARVIS-Mark-II/actions/workflows/build_android.yaml (manual dispatch; artifact JARVIS-Mark-II).
+- Test workflow: https://github.com/fsedgwick/JARVIS-Mark-II/actions/workflows/android_unit_tests.yaml (Android code changes on main/PR and manual dispatch; test report artifact).
+- CI installs `platforms;android-37.1` using the Android SDK command-line tools. A past build failed because plain sdkmanager was not on PATH; using its explicit path fixed that issue.
+- The project was previously edited manually in GitHub. Moving to Codex Cloud to inspect the repository, edit files, run tests/builds, review diffs and produce APKs. Start by configuring the environment and establishing a baseline; do not assume CI is green for the latest commit until checked.
+
+## Device and model context
+
+- Prototype tested on an Android Galaxy Tab S10 Lite with Samsung Galaxy Buds Live. No specific Bluetooth routing or performance guarantee has been verified across devices.
+- Preferred chat model currently named `Gemma-4-E2B-it` (shown as about 2.6 GB on the prototype). Underlying model remains Gemma, while JARVIS is the assistant identity.
+- The offline chat model has worked in earlier hands-on testing. Live internet services still need network access. The chosen local ASR/TTS engines and voice can depend on device settings and installed assets; inspect before changing them. Do not conflate text-to-speech with speech-to-text, or claim a specific speech model is selected without checking.
+- A future portable phone needs Android 12+ for the current APK, sufficient physical RAM/storage and suitable inference performance. Target 8 GB RAM where practical; 6 GB is a candidate to test, not a guarantee. A Bluetooth earbud alone cannot run the full local model.
+- The user would prefer first-run provisioning of the needed models, followed by reuse without repeat downloads. Preserve the existing model files, required license acceptance, download integrity, preferences, and app signing/identity when updating. Bundling multiple GB in an APK is not decided; consider a one-time managed download with clear progress and durable storage.
+
+## Source map
+
+Paths below are relative to `Android/src/app/src/main/java/com/google/ai/edge/gallery/`.
+
+| File or directory | Purpose / current finding |
+|---|---|
+| `ui/home/HomeScreen.kt` | Custom JARVIS home, animated cyan core, Start Conversation, Vision, Audio, Models, Notifications, Settings. |
+| `ui/navigation/GalleryNavGraph.kt` | For LLM chat, selects downloaded Gemma-4-E2B-it and navigates directly into its chat; otherwise falls back to the model-selection route. |
+| `ui/llmchat/LlmChatModelHelper.kt` | Fallback JARVIS system instruction in conversation configuration. Applies under the existing no-tools/no-constrained-decoding/no-response-format condition when explicit system instruction is absent. |
+| `ui/llmchat/LlmChatViewModel.kt` | Sends chat request; injects device date/time and online tool context from JarvisOnlineTools. |
+| `ui/llmchat/JarvisOnlineTools.kt` | Weather intent matching, city extraction, Open-Meteo geocoding/forecast and offline/error fallback. |
+| `ui/common/chat/ChatPanel.kt` | JARVIS-specific welcome, message styling and name; integrates hands-free controls and dispatches questions; disables manual dictation start while hands-free owns the microphone. |
+| `ui/common/chat/ChatView.kt` | Shared chat screen; inspect alongside ChatPanel before making UI changes. |
+| `ui/common/asr/JarvisHandsFree.kt` | Foreground hands-free wake phrase, follow-up capture, silence/time limits and diagnostic UI. |
+| `ui/common/asr/ChatAsrDictationViewModel.kt` | Dictation start/finish/cancel, service lifecycle, error diagnostics and explicit recognizer reset. |
+| `ui/common/asr/ChatAsrDictationCoordinator.kt` | Microphone permission, manual dictation callbacks, transcript merging and disposal. |
+| `services/asr/` | ASR engine selection, provider, recording and engine implementations. |
+| `ui/common/tts/TtsSpeakerButton.kt` | Chat streaming/auto-play effects and manual speaker control. |
+| `ui/common/tts/TtsPlaybackController.kt` | TTS playback, streaming, controls, audio focus and rate. |
+| `services/tts/`, `ui/modelmanager/` | Speech engines/settings and model management; inspect for provisioning and voice settings. |
+
+Android manifest already declares INTERNET, CAMERA and RECORD_AUDIO. Having a declared permission does not guarantee runtime consent or background access. Check current resource, splash, settings, onboarding and model UI files before implementing those features.
+
+## Current conversation and voice behaviour
+
+### Personality
+
+The inspected fallback system prompt says J.A.R.V.I.S. Mark II, calm/confident/professional, subtle British humour, "Sir" where appropriate. One short sentence for simple questions, normally up to three sentences, detailed explanations only when necessary. Direct answers, no repetitive introduction, no waffling, no invented information. Verify any other execution paths that supply explicit system instructions.
+
+### Hands-free (implemented, needs regression and latency testing)
+
+- User enables HANDS-FREE in the chat via the existing permission-aware control. It begins disabled; it is not an always-on background wake-word service.
+- Wake phrase is "Hey Jarvis", matched case-insensitively at the start of the recognised utterance. `resolveJarvisQuestion` extracts the question or accepts a follow-up while activated.
+- Current source is designed to stay activated after a submitted question and accept a follow-up without repeating the wake phrase; quiet follow-up falls back to requiring it again. Verify on hardware; do not assume it is flawless.
+- It avoids overlapping ASR with assistant generation or TTS (including paused playback). TTS playback-start events also cancel dictation in the ViewModel. Backgrounding disables hands-free and cancels recording.
+- Earlier defect: the first question was answered, but subsequent wake phrases were ignored, sometimes with microphone indicator/Recording=true and an empty live transcript. A later intermediate attempt caused repeated microphone restarting/errors even on first activation. Manual microphone dictation worked with hands-free off.
+- Existing workaround: after submitting a question, set `resetRecognizer = true`. Once not busy, call `resetHandsFreeRecognizer()` to cancel dictation, cancel ASR services and release the active engine before restarting. Preserve this behaviour until an equivalent reliable lifecycle fix is proven.
+- Current source has a 1000 ms initial/busy cooldown, 400 ms recognizer-reset cooldown, 1500 ms delay after submitting, 100 ms capture polling, 0.12 audio activity threshold, 1600 ms silence with question text and 3200 ms when no question text yet, 7 s follow-up window, 20 s fresh listening limit, up to 6 s final transcript wait and retries on error. These are observed implementation values, not ideal performance targets. Avoid blindly removing sleeps or reset calls. Instrument state transitions and measure before tuning, and preserve time for ASR to flush.
+- Debug UI currently reports recording, live transcript, last heard and microphone error. Useful during development; move behind an optional diagnostic view for a polished UI and do not persist sensitive audio/transcripts by default.
+- Most recent user feedback following recognizer reset was that the conversation felt a bit clunky and slow. Repeated turns and latency remain active validation items.
+
+### Speech output
+
+- Earlier issue: autoplay audio was cut up/lagging while manual replay was smooth; responses were also long and slow.
+- Inspected `TtsPlaybackController` uses default speed 1.25x and returns early from LLM chat autoplay until the response is complete. `TtsChatEffects` still forwards streaming updates and final completion.
+- An experimental change buffering a full sentence was reverted during debugging. Do not reintroduce speculative buffering without reproducing the issue.
+- Later user feedback: voice no longer stuttered or lagged, but the microphone initially failed to resume for subsequent turns. Do not trade reliability for speed without tests.
+- User prefers a configurable male British-style assistant voice (a similar available voice was selected when a suitable British male option was unavailable). Do not depend on a specific speaker identity or promise exact movie voice.
+- Future interruption/barge-in requires deliberate audio-focus, generation cancellation, autoplay suppression and echo-handling design. The present half-duplex implementation does not listen while speaking. Manual stop/read-aloud controls and true voice interruption are distinct.
+
+## Internet and tool behaviour
+
+- Local chat works without internet for general questions. Online tools are explicit network capabilities, not inherent model knowledge.
+- Current `JarvisOnlineTools.getContext` always provides device date/time. For a recognised weather request, it extracts an explicit city, queries Open-Meteo geocoding and weather APIs, and injects current conditions and two-day forecast into the model request. It asks for a city when absent and reports failures rather than inventing facts. This is implemented in source, not independently end-to-end verified against a live service in this handover.
+- The user previously reported weather refusals and unrelated responses. Test intent detection, city extraction, tool failure paths, and faithful use of the retrieved weather data; consider deterministic rendering for simple facts.
+- General internet search and service integrations are not verified features. Keep online requests scoped, asynchronous, time-bounded and honest about offline availability. Use explicit consent for location and other sensitive data.
+
+## UI and model provisioning state
+
+- A custom home screen and dark chat styling have been installed and observed on the tablet. Some Gallery-derived screens/labels, the model-selection page, first-run agreements and splash/loading experience were reported as unfinished. Inspect latest source/device before redesigning; the current ChatPanel also includes a custom welcome.
+- Downloaded preferred Gemma can be selected automatically when entering chat (existing navigation shortcut). That is not automatic first-run installation and does not itself prove persistence on every upgrade.
+- Keep technical model information visible in model/settings areas without presenting the assistant as "Gemma" by default. Do not hide required licenses or misrepresent the underlying model.
+- Implement a branded first-run model/setup screen, useful progress and actionable errors; retain legitimate original licenses and consent. No forced redownload on normal closure or compatible APK upgrade.
+- Existing model supports bounded multimodal inputs; earlier UI showed up to 10 images and one 30 s audio clip per chat. Do not remove these limits just by hiding UI text; validate backend/model constraints.
+
+## Suggested roadmap (not yet approved for implementation in one batch)
+
+1. Establish reproducible Codex Cloud Android build and local/CI unit-test baseline. Inspect recent history and existing tests.
+2. Fix/verify repeat hands-free turns and follow-up behaviour; reduce measured wake-to-request and generation-to-speech latency while preserving smooth audio and manual dictation.
+3. Make cancellation/interruptions deterministic; test with speaker and earbuds, prevent the assistant from transcribing itself.
+4. Improve one-time model installation, persistence, first-launch setup, splash/loading presentation, app icon, model/chat navigation and consistent original UI.
+5. Verify local date/time and live weather, then add carefully scoped internet tools with network/offline handling.
+6. Design opt-in background wake-word detection within Android microphone foreground-service, notification, power and lifecycle rules; support a visible off switch. Investigate on-device lightweight keyword detection rather than continuous large-model dictation.
+7. Verify Bluetooth microphone/audio routing and camera/image analysis on real hardware. Explore explicit camera commands and opt-in visual assistance; no covert or unrestricted recording or face recognition. Any identity-memory feature requires consent and privacy review.
+8. Add opt-in persistent assistant memory with clear view/edit/delete controls. Consider authorised Spotify integration with official authentication/API support, and messaging only via supported, appropriately approved interfaces. Do not circumvent platform or family permissions.
+9. Evaluate a portable phone and earbuds as the near-term wearable solution, and standalone compute only after compatibility, battery, thermal and offline performance are measured. Do not promise fully offline smart glasses or an earbud-only assistant without adequate hardware.
+
+## Device acceptance checklist
+
+- Fresh install: clear permissions/model license flow; first-time download progresses and handles interruption.
+- Reopen app and install same-signature update: model data retained and chat selectable without repeat download.
+- Offline airplane-mode test: ordinary chat and selected local speech functions work where supported; weather reports offline unavailability.
+- At least five consecutive hands-free question/answer cycles: wake phrase, immediate question, follow-up with no phrase, timeout to standby, no duplicate submissions; repeat with Bluetooth earbuds.
+- Manual dictation with hands-free off; turn hands-free off mid-capture; background/return with correct lifecycle and microphone indicator.
+- TTS auto-play and replay: no stutter or speaking twice; correct speech rate; no recognition of JARVIS's own output. Test interruption only after implementing it.
+- Weather: explicit city, missing city, unknown city, network error, and accurate use of successful live results.
+- Vision: request permission and capture/analyse only when initiated/authorised, handle denial and cancellation.
+- Build and tests: record exact commit, Gradle results and APK artifact link. Device behaviour must be reported separately.
+
+## Next Codex task
+
+Read this file and AGENTS.md, inspect git status and the current checkout, configure the Android SDK/toolchain and run the existing unit tests and debug APK build. Establish the baseline before implementing a specific requested feature. Report real results and blockers, then propose the smallest next change. The initial handover did not run tests or change app code.
