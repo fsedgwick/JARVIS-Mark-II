@@ -1508,11 +1508,19 @@ if (capabilityName == "llm_chat" && !isDone) {
     val producerJob =
       launch(ioDispatcher) {
         try {
-          pcm.collect { data ->
-            if (data.isNotEmpty()) {
-              chunkChannel.send(data)
-            }
-          }
+          val bufferedAudio = java.io.ByteArrayOutputStream()
+
+pcm.collect { data ->
+    if (data.isNotEmpty()) {
+        bufferedAudio.write(data)
+    }
+}
+
+val completeAudio = bufferedAudio.toByteArray()
+
+if (completeAudio.isNotEmpty()) {
+    chunkChannel.send(completeAudio)
+}
           chunkChannel.close()
         } catch (e: CancellationException) {
           chunkChannel.close(e)
