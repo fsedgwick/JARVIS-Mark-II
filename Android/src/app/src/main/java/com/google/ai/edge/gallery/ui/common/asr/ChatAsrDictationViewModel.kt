@@ -145,11 +145,15 @@ constructor(
       } catch (e: Exception) {
         if (!prepared) {
           Log.w(TAG, "Failed to prepare ASR service", e)
+          lastDictationError = "${e.javaClass.simpleName}: ${e.message}"
           failed = true
         } else {
           Log.w(TAG, "ASR session failed", e)
           // Ending without speech is not a failure: nothing was said.
           failed = e !is AsrServiceError.NoSpeechDetected
+          if (failed) {
+            lastDictationError = "${e.javaClass.simpleName}: ${e.message}"
+          }
         }
       }
       if (id == sessionId) {
