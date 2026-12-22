@@ -234,6 +234,15 @@ constructor(
     sessionJob = null
   }
 
+ suspend fun resetHandsFreeRecognizer() {
+    cancel()
+
+    asrServiceProvider.cancelAll()
+
+    asrServiceProvider.activeEngineType.value?.let { engine ->
+        asrServiceProvider.releaseEngine(engine)
+    }
+}
   override fun onCleared() {
     tearDownSession()
   }
