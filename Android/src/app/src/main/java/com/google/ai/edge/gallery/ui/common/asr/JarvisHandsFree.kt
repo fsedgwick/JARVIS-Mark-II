@@ -227,7 +227,9 @@ var lastHeard by remember { mutableStateOf("") }
                     failedAttempts++
 
                     if (failedAttempts >= 3) {
-                        status = "MICROPHONE ERROR - ENABLE AGAIN"
+                       status = "MICROPHONE ERROR: " +
+    (viewModel.lastDictationError
+        ?: "Timed out waiting for speech recognition")
                         enabled = false
                         break
                     }
