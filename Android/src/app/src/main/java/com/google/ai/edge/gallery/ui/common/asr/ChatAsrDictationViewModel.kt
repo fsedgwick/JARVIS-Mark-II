@@ -105,6 +105,19 @@ constructor(
    *   session failed.
    */
   fun start(onEndedBySession: (transcript: String, failed: Boolean) -> Unit = { _, _ -> }) {
+    startSession(null, onEndedBySession)
+  }
+
+  // Filter speaker audio before publishing either live or final dictation.
+  internal fun startDuringPlayback(
+    filter: (String) -> String,
+    onEnded: (String, Boolean) -> Unit,
+  ) = startSession(filter, onEnded)
+
+  private fun startSession(
+    playbackFilter: ((String) -> String)?,
+    onEndedBySession: (String, Boolean) -> Unit,
+  ) {
     if (isDictatingOrPending) {
       if (!_uiState.value.isDictating) {
         cancel()
@@ -112,7 +125,7 @@ constructor(
       return
     }
     lastDictationError = null
-    ttsPlaybackController.stop()
+    if (playbackFilter == null) ttsPlaybackController.stop()
     onFinished = null
     this.onEndedBySession = onEndedBySession
     finishRequested = false
@@ -134,8 +147,10 @@ constructor(
           },
           onAmplitudeChanged = { level -> _uiState.update { it.copy(audioLevel = level) } },
           onTranscriptChanged = { text ->
-            transcript = text
-            _uiState.update { it.copy(transcript = text) }
+            if (id == sessionId) {
+              transcript = playbackFilter?.invoke(text) ?: text
+              _uiState.update { it.copy(transcript = transcript) }
+            }
           },
         )
       } catch (e: CancellationException) {
