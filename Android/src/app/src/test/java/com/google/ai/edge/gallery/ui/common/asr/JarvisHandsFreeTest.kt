@@ -1,6 +1,7 @@
 package com.google.ai.edge.gallery.ui.common.asr
 
 import com.google.ai.edge.gallery.services.asr.AsrServiceError
+import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -124,5 +125,20 @@ class JarvisHandsFreeTest {
             assertEquals(MicRecovery.STOP, micRecovery(error, true, 0))
             assertTrue(micErrorMessage(error).isNotBlank())
         }
+    }
+
+    @Test
+    fun microphoneWaitsForPlaybackByDefaultAndResumesAfterwards() {
+        assertTrue(waitForSpeaker(TtsPlaybackState.PLAYING))
+        assertTrue(waitForSpeaker(TtsPlaybackState.PAUSED))
+        assertFalse(waitForSpeaker(TtsPlaybackState.ENDED))
+        assertFalse(waitForSpeaker(TtsPlaybackState.STOPPED))
+        assertFalse(waitForSpeaker(TtsPlaybackState.IDLE))
+    }
+
+    @Test
+    fun onlyExplicitVoiceInterruptionCanRecordDuringSpeech() {
+        assertFalse(waitForSpeaker(TtsPlaybackState.PLAYING, voiceInterrupt = true))
+        assertTrue(waitForSpeaker(TtsPlaybackState.PAUSED, voiceInterrupt = true))
     }
 }
