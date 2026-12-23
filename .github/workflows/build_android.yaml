@@ -3,12 +3,50 @@ name: Build JARVIS APK
 
 on:
   workflow_dispatch:
+    inputs:
+      compare_runs:
+        description: "Optional diagnostic only. Enter two APK run IDs separated by a space to compare signatures instead of building."
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
+  compare:
+    if: inputs.compare_runs != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Compare archived APK certificates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_IDS: ${{ inputs.compare_runs }}
+        shell: bash
+        run: |
+          [[ "$RUN_IDS" =~ ^[0-9]+[[:blank:]]+[0-9]+$ ]] || exit 1
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          for id in $RUN_IDS; do
+            dir=$(mktemp -d)
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n JARVIS-Mark-II -D "$dir"
+            digest=$("$signer" verify --print-certs "$dir/app-debug.apk" | awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}')
+            [[ "$digest" =~ ^[[:xdigit:]]{64}$ ]]
+            echo "Run $id certificate SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+            if [[ -n "${first:-}" ]]; then
+              if [[ "$first" == "$digest" ]]; then
+                echo "Matching certificates" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "Different certificates" >> "$GITHUB_STEP_SUMMARY"
+                echo "::warning::Different signing certificates"
+              fi
+            fi
+            first=$digest
+          done
+
   build_apk:
+    if: inputs.compare_runs == ''
     name: Build JARVIS Mark II
     runs-on: ubuntu-latest
 
@@ -27,14 +65,44 @@ jobs:
           java-version: '21'
 
       - name: Install Android SDK
-        run: echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"
+        run: echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"
 
       - name: Build JARVIS
         run: ./gradlew :app:assembleDebug
+
+      - name: Sign and verify tablet APK
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.JARVIS_STORE_PASSWORD }}
+          EXPECTED_SHA256: ${{ vars.JARVIS_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$EXPECTED_SHA256" ]]; then
+            echo "::error::Configure tablet signing first. See DEVELOPMENT.md."
+            exit 1
+          fi
+          umask 077
+          store=$(mktemp)
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$store"
+          unset KEYSTORE_BASE64
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$store" --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD \
+            --out JARVIS.apk app/build/outputs/apk/debug/app-debug.apk
+          unset STORE_PASSWORD
+          digest=$("$signer" verify --print-certs JARVIS.apk | awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          if [[ ! "$digest" =~ ^[[:xdigit:]]{64}$ || "$digest" != "${EXPECTED_SHA256,,}" ]]; then
+            echo "::error::Unexpected signing certificate. Check the original tablet keystore."
+            exit 1
+          fi
+          echo "Tablet certificate SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p tablet
+          mv JARVIS.apk tablet/app-debug.apk
 
       - name: Upload JARVIS APK
         uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Mark-II
-          path: Android/src/app/build/outputs/apk/debug/*.apk
+          path: Android/src/tablet/app-debug.apk
           if-no-files-found: error
