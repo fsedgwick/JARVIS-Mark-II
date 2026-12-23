@@ -10,7 +10,8 @@
 
 - Implement requested changes directly in the repository. Do not require the user to copy and paste Kotlin or edit line numbers manually.
 - Prefer small, coherent, reviewable changes. Check git status, inspect relevant code and tests, and preserve unrelated edits.
-- Normally use a feature/fix branch and a pull request for application changes; do not merge without user approval. Never force-push, reset unrelated work, or rewrite history.
+- For every repository change, including documentation and configuration, use a dedicated branch, run relevant checks, commit, push to GitHub, and open a pull request against `main`. For follow-up work on an open pull request, update its branch. Verify the pull request and share the branch and pull request links with the user. If publishing fails, report the blocker and what remains local.
+- Never push directly to `main` or merge without explicit user approval. Never force-push, reset unrelated work, or rewrite history.
 - Do not silently change application ID, signing, model storage paths, database schemas, minimum Android version or dependencies. Explain any necessary migration and preserve installed model data/preferences across compatible updates.
 - Keep the application offline-first. Use online services only when the requested feature needs them and connectivity is available. Report unavailable live data honestly; never invent weather or internet results.
 - Keep the original JARVIS visual identity (dark navy, cyan, circular assistant core) while making controls clear and accessible. Reuse the working underlying Gallery inference stack rather than replacing it without cause.
