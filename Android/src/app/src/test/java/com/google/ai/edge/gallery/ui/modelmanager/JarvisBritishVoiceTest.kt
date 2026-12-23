@@ -1,6 +1,7 @@
 package com.google.ai.edge.gallery.ui.modelmanager
 
 import com.google.ai.edge.gallery.services.tts.TtsModelIdentifier
+import com.google.ai.edge.gallery.services.tts.jarvisBritishVoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

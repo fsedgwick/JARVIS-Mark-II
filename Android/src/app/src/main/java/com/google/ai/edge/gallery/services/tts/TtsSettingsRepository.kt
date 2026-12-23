@@ -480,6 +480,22 @@ internal constructor(
    */
   fun onModelDownloaded(model: Model) {
     val engineId = model.ttsProfile?.engineModelId ?: return
+    if (model.fromOfflineSetup && engineId == TtsModelIdentifier.MEDIAPIPE_KOKORO_82M) {
+      if (hasUserExplicitTtsSelection()) return
+      setDefaultTtsModelID(engineId, model)
+      setAutoPlayTts(true)
+      fun preferBritishVoice() {
+        if (hasUserExplicitTtsSelection() || selectedTtsModelID.value != engineId) return
+        val id = jarvisBritishVoice(engineId, resolveVoices(model).map { it.id }) ?: return
+        setSelectedLanguageCode("en-GB", listOf(model))
+        setSelectedTtsVoice(id)
+      }
+      if (resolveVoices(model).isEmpty()) {
+        warmEngineIfVoicesMissing(engineId, model, onVoicesUpdated = ::preferBritishVoice)
+      }
+      preferBritishVoice()
+      return
+    }
     val engineChanged = _selectedTtsModelID.value != engineId
     _selectedTtsModelID.value = engineId
     _isExplicitlySelected.value = true
@@ -645,5 +661,14 @@ internal constructor(
         voice.locale.isBlank() || localesMatch(voice.locale, languageCode)
       }
     }
+  }
+}
+
+internal fun jarvisBritishVoice(engineId: String, voices: List<String>): String? {
+  if (engineId != TtsModelIdentifier.MEDIAPIPE_KOKORO_82M) return null
+  if ("bm_george" in voices) return "bm_george"
+  return voices.firstOrNull { id ->
+    val voice = MediaPipeTtsModels.parseKokoroVoiceId(id)
+    voice != null && voice.localeTag == "en-GB" && !voice.isFemale
   }
 }

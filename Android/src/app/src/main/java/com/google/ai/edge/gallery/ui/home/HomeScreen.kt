@@ -155,6 +155,7 @@ fun HomeScreen(
                             color = JarvisBlue
                         )
                     } else {
+                        JarvisModelSetup(modelManagerViewModel, uiState)
 
                         Button(
                             onClick = {

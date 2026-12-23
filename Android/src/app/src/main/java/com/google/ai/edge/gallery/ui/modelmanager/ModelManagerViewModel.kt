@@ -574,6 +574,8 @@ constructor(
   val audioConfigOnboardingPromoViewed: StateFlow<Boolean?> =
     _audioConfigOnboardingPromoViewed.asStateFlow()
 
+  // Initial catalogue entries for speech models are placeholders until device probing finishes.
+  internal val speechDownloadsChecked = MutableStateFlow(false)
   internal val _ttsSettingsUiState = MutableStateFlow(TtsSettingsUiState())
   open val ttsSettingsUiState: StateFlow<TtsSettingsUiState> = _ttsSettingsUiState.asStateFlow()
 
@@ -2483,6 +2485,7 @@ constructor(
         Log.d(TAG, "loadModelAllowlist: Load already in progress; keeping active job.")
         return
       }
+      speechDownloadsChecked.value = false
       _uiState.update { it.copy(loadingModelAllowlist = true, loadingModelAllowlistError = "") }
 
       loadModelAllowlistJob =
