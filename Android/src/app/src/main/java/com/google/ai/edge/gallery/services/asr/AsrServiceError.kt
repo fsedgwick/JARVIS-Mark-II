@@ -71,6 +71,8 @@ sealed class AsrServiceError(override val message: String, override val cause: T
     override fun hashCode(): Int = NoSpeechDetected::class.hashCode()
   }
 
+  class ServiceDisconnected : AsrServiceError("Android speech recognition disconnected (11).")
+
   class RecognizerBusy(cause: Throwable? = null) :
     AsrServiceError("Speech recognizer is busy.", cause) {
     override fun equals(other: Any?): Boolean = this === other || other is RecognizerBusy

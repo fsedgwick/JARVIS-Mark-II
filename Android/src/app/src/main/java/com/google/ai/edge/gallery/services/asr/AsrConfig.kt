@@ -51,6 +51,8 @@ data class AsrPreparationConfig(
 data class AsrRecordingOptions(
   val showInterimResults: Boolean = AsrDefaults.SHOW_INTERIM_RESULTS,
   val externalAudioSource: (() -> ParcelFileDescriptor?)? = null,
+  // Use the same offline service without long-running session extras after a disconnect.
+  val basicMicrophoneSession: Boolean = false,
 ) {
   companion object {
     val DEFAULT: AsrRecordingOptions = AsrRecordingOptions()

@@ -206,6 +206,14 @@ constructor(
     forEachEngine { it.cancelRecording() }
   }
 
+  // A failed prepare clears activeEngineType but can leave the failed instance cached.
+  internal suspend fun releaseSelectedRecognizer() {
+    mutex.withLock {
+      releaseEngine(_activeEngineType.value ?: asrSettingsRepository.selectedEngineType.value)
+      _activeEngineType.value = null
+    }
+  }
+
   /** Releases resources on all instantiated engines, optionally retaining [except]. */
   fun releaseAll(except: AsrEngineType? = null) {
     while (true) {

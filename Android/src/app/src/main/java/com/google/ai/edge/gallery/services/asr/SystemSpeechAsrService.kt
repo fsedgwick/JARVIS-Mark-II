@@ -746,6 +746,8 @@ class SystemSpeechAsrService(
       // default service and cannot be pinned to com.google.android.tts.
       putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
 
+      if (options.basicMicrophoneSession && options.externalAudioSource == null) return@apply
+
       when {
         usesSegmentedSession && audioSourcePfd != null -> {
           putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
@@ -969,7 +971,7 @@ class SystemSpeechAsrService(
     val needsAudioStream =
       usesSegmentedSession &&
         (options.externalAudioSource != null ||
-          sessionMode == SystemSpeechSessionMode.CONTINUOUS_AUDIO_SOURCE_PIPE)
+          (!options.basicMicrophoneSession && sessionMode == SystemSpeechSessionMode.CONTINUOUS_AUDIO_SOURCE_PIPE))
     val sessionAudioStream =
       if (needsAudioStream) {
         withContext(ioDispatcher) { openAudioStreamIfConfigured(options) }
@@ -1117,6 +1119,7 @@ class SystemSpeechAsrService(
               Log.w(TAG, "SpeechRecognizer error code: $error")
               val mappedError =
                 when (error) {
+                  SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> AsrServiceError.ServiceDisconnected()
                   SpeechRecognizer.ERROR_AUDIO -> AsrServiceError.AudioRecordingFailed()
                   SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
                     AsrServiceError.AudioPermissionDenied()

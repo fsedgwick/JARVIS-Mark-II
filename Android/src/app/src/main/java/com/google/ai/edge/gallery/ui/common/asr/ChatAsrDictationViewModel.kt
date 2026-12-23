@@ -71,7 +71,7 @@ constructor(
   private val _uiState = MutableStateFlow(ChatAsrDictationUiState())
   val uiState: StateFlow<ChatAsrDictationUiState> = _uiState.asStateFlow()
 
-  var lastDictationError: String? = null
+  var lastDictationError: Exception? = null
     private set
   private var sessionJob: Job? = null
   private var activeService: AsrService? = null
@@ -105,18 +105,20 @@ constructor(
    *   session failed.
    */
   fun start(onEndedBySession: (transcript: String, failed: Boolean) -> Unit = { _, _ -> }) {
-    startSession(null, onEndedBySession)
+    startSession(null, onEndedBySession, false)
   }
 
   // Filter speaker audio before publishing either live or final dictation.
-  internal fun startDuringPlayback(
-    filter: (String) -> String,
+  internal fun startHandsFree(
+    basicSession: Boolean,
+    filter: ((String) -> String)?,
     onEnded: (String, Boolean) -> Unit,
-  ) = startSession(filter, onEnded)
+  ) = startSession(filter, onEnded, basicSession)
 
   private fun startSession(
     playbackFilter: ((String) -> String)?,
     onEndedBySession: (String, Boolean) -> Unit,
+    basicSession: Boolean,
   ) {
     if (isDictatingOrPending) {
       if (!_uiState.value.isDictating) {
@@ -137,6 +139,9 @@ constructor(
       var failed = false
       try {
         asrServiceProvider.runDictationSession(
+          options = if (basicSession) {
+            asrServiceProvider.currentRecordingOptions().copy(basicMicrophoneSession = true)
+          } else null,
           shouldAbortAfterPrepare = {
             prepared = true
             id != sessionId || finishRequested
@@ -154,21 +159,13 @@ constructor(
           },
         )
       } catch (e: CancellationException) {
-        lastDictationError =
-    "${e.javaClass.simpleName}: ${e.message}"
         throw e
       } catch (e: Exception) {
-        if (!prepared) {
-          Log.w(TAG, "Failed to prepare ASR service", e)
-          lastDictationError = "${e.javaClass.simpleName}: ${e.message}"
-          failed = true
-        } else {
+        if (id != sessionId) return@launch
+        failed = !prepared || e !is AsrServiceError.NoSpeechDetected
+        if (failed) {
           Log.w(TAG, "ASR session failed", e)
-          // Ending without speech is not a failure: nothing was said.
-          failed = e !is AsrServiceError.NoSpeechDetected
-          if (failed) {
-            lastDictationError = "${e.javaClass.simpleName}: ${e.message}"
-          }
+          lastDictationError = e
         }
       }
       if (id == sessionId) {
@@ -249,15 +246,12 @@ constructor(
     sessionJob = null
   }
 
- suspend fun resetHandsFreeRecognizer() {
+  suspend fun resetHandsFreeRecognizer() {
     cancel()
-
     asrServiceProvider.cancelAll()
+    asrServiceProvider.releaseSelectedRecognizer()
+  }
 
-    asrServiceProvider.activeEngineType.value?.let { engine ->
-        asrServiceProvider.releaseEngine(engine)
-    }
-}
   override fun onCleared() {
     tearDownSession()
   }
