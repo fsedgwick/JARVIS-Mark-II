@@ -139,3 +139,9 @@ Read this file and AGENTS.md, inspect git status and the current checkout, confi
 With hands-free enabled in foreground chat, the existing recognizer listens during playback for “Jarvis stop”. Live recognition stops playback and keeps the microphone session open for a follow-up without “Hey Jarvis”. Only text following the command is eligible for submission. A command in the current spoken sentence is treated as possible speaker echo. Manual dictation retains its previous playback behaviour.
 
 Device verification pending. Test a long reply on the tablet, interrupt mid-sentence with and without a pause before the next question, and verify natural playback, speaker echo rejection and microphone shutdown on backgrounding. Latency depends on recognition updates and audio routing.
+
+### Optional web search in JARVIS chat
+
+Say or type “Search the web for the James Webb Space Telescope” for a single lookup. Auto Web Search is off by default and lives in the chat view model. Enabling it permits selected factual questions (including transcribed voice) to be sent to Bing RSS and, if empty or unavailable, English Wikipedia. The filter is heuristic. Avoid sensitive queries. General web searches exclude attachment turns and chat history. Ordinary weather uses the existing Open-Meteo path.
+
+JarvisWeb supplies up to three search snippets to the local model and appends result links or an unavailable notice. Snippets can be wrong, stale, or misleading. Results are leads, not verified citations. No API key or new dependency. Sample-response tests cover routing and parsing. Live provider availability, relevance, tablet link rendering and speech still need device testing because the development network blocked both services.

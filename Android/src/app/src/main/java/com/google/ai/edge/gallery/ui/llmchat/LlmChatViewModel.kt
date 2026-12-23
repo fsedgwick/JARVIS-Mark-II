@@ -98,6 +98,7 @@ open class LlmChatViewModelBase(
   ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
   private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ChatViewModel(runtimeExecutor, llmSessionManager, dataStoreRepository, ioDispatcher) {
+  val automaticWebSearch = MutableStateFlow(false)
   private val _uiSystemPrompt = MutableStateFlow("")
   val uiSystemPrompt: StateFlow<String> = _uiSystemPrompt.asStateFlow()
   private val _liveMetrics = MutableStateFlow<InferenceMetrics?>(null)
@@ -393,17 +394,17 @@ open class LlmChatViewModelBase(
             }
           }
 
-       val jarvisContext = JarvisOnlineTools.getContext(normalizedInput)
-
-val enhancedQuery =
-  "$finalQuery\n\nAdditional information:\n$jarvisContext"
-
-val request =
-  AgentRequest(
-    query = enhancedQuery,
-    attachments = attachments,
-    metadata = metadata
-  )
+        val search = if (
+          currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
+          attachments.isEmpty() && files.isEmpty()
+        ) JarvisWeb.query(normalizedInput, automaticWebSearch.value) else null
+        val evidence = search?.let { JarvisWeb.lookup(it) }
+        val jarvisContext = JarvisOnlineTools.getContext(if (search == null) normalizedInput else "")
+        val request = AgentRequest(
+          query = "$finalQuery\n\nAdditional information:\n$jarvisContext" + evidence?.context.orEmpty(),
+          attachments = attachments,
+          metadata = metadata
+        )
 
         val executionContext = AgentExecutionContext()
 
@@ -528,6 +529,14 @@ val request =
                   return@collect
                 }
                 try {
+                  val reply = getLastMessage(model = model) as? ChatMessageText
+                  if (evidence != null && isCurrentTurn() && reply?.side == ChatSide.AGENT) {
+                    updateLastTextMessageContentIncrementally(
+                      model = model,
+                      partialContent = evidence.footer,
+                      latencyMs = reply.latencyMs,
+                    )
+                  }
                   persistCurrentSession(model = model, taskId = currentTaskId)
                   val isLimitReached =
                     llmSessionManager.isTokenLimitReached(currentSessionId, model)
