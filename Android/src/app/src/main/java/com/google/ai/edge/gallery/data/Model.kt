@@ -169,6 +169,9 @@ data class Model(
   var configValues: Map<String, Any> = mapOf(),
   var prevConfigValues: Map<String, Any> = mapOf(),
 ) {
+  // Only set on a per-request copy. Never change the catalogue model or persist this flag.
+  @Transient internal var fromOfflineSetup = false
+
   val isLlm: Boolean
     get() = llmProfile != null
 

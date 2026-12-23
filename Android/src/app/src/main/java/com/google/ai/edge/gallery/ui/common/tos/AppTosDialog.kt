@@ -64,6 +64,12 @@ fun AppTosDialog(onTosAccepted: () -> Unit, viewingMode: Boolean = false) {
         )
 
         Column(modifier = Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false)) {
+          if (!viewingMode) {
+            Text(
+              text = stringResource(R.string.jarvis_setup_notice),
+              modifier = Modifier.padding(top = 16.dp),
+            )
+          }
           // Short content.
           MarkdownText(
             stringResource(R.string.tos_dialog_body),

@@ -456,6 +456,7 @@ fun ModelManagerViewModel.refreshSupplementaryStatuses() {
       // tell that it's paused.
       setDownloadStatus(curModel = model, status = status.keepingPauseReason(curDownloadStatus))
     }
+    speechDownloadsChecked.value = true
     // The read-aloud default is only ever picked among ready models.
     speechSelectionUseCase.autoPickDefaultTts { refreshTtsSettingsUiState() }
     refreshTtsSettingsUiState()

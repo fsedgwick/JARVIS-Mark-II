@@ -2328,4 +2328,5 @@
   <string name="decision_lab_add_photo_hint" translatable="true" description="Hint under Not run yet in a Photo Check decision details sheet when no photo is loaded. [CHAR_LIMIT=40]">Add a photo to check it</string>
   <string name="model_import_default_display_name" translatable="true" description="Default display name pre-filled in the editable model name field of the import dialog when a model filename cannot be determined from the selected file or URL. [CHAR_LIMIT=40]">Imported model</string>
   <string name="jarvis_use_british_voice">Use British male voice</string>
+  <string name="jarvis_setup_notice">After you accept, JARVIS will automatically start downloading Gemma and Kokoro (about 2.9 GB) on unmetered Wi-Fi and enable spoken replies. Stay on Wi-Fi until setup finishes.</string>
 </resources>
