@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.google.ai.edge.gallery.R
+import com.google.ai.edge.gallery.ui.common.JarvisHeader
 import com.google.ai.edge.gallery.ui.common.MarkdownText
 
 /** A composable for Terms of Service dialog, shown once when app is launched. */
@@ -51,11 +52,11 @@ fun AppTosDialog(onTosAccepted: () -> Unit, viewingMode: Boolean = false) {
   ) {
     Card(shape = RoundedCornerShape(28.dp)) {
       Column(modifier = Modifier.padding(horizontal = 24.dp)) {
-        // Title.
+        JarvisHeader(Modifier.padding(top = 20.dp))
         val titleColor = MaterialTheme.colorScheme.onSurface
         BasicText(
           stringResource(R.string.tos_dialog_title_app),
-          modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+          modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
           style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
           color = { titleColor },
           maxLines = 1,

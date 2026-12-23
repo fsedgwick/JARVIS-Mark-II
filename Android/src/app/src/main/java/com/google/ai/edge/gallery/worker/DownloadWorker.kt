@@ -881,7 +881,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) :
       NotificationCompat.Builder(applicationContext, FOREGROUND_NOTIFICATION_CHANNEL_ID)
         .setContentTitle(title)
         .setContentText(content)
-        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setSmallIcon(com.google.ai.edge.gallery.R.drawable.jarvis_monochrome)
         .setOngoing(true) // Makes the notification non-dismissable
         .setProgress(100, progress, false) // Show progress
         .setContentIntent(pendingIntent)

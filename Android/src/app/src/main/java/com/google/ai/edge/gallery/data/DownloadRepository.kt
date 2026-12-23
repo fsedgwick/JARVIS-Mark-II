@@ -837,7 +837,7 @@ class DefaultDownloadRepository(
     }
 
     val channelId = "download_notification"
-    val channelName = "AI Edge Gallery download notification"
+    val channelName = "JARVIS model downloads"
 
     // Create the NotificationChannel, but only on API 26+ because
     // the NotificationChannel class is new and not in the support library
@@ -879,7 +879,7 @@ class DefaultDownloadRepository(
     val builder =
       NotificationCompat.Builder(context, channelId)
         // TODO: replace icon.
-        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setSmallIcon(com.google.ai.edge.gallery.R.drawable.jarvis_monochrome)
         .setContentTitle(title)
         .setContentText(text)
         .setPriority(NotificationCompat.PRIORITY_HIGH)

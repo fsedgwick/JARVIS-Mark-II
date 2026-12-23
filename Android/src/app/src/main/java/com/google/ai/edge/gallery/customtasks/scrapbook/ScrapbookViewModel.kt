@@ -562,7 +562,7 @@ constructor(
           } else {
             saveBitmapToMediaStore(
               bitmap = bitmap,
-              fileName = "edge_gallery_cutout_${System.currentTimeMillis()}.png",
+              fileName = "jarvis_cutout_${System.currentTimeMillis()}.png",
             )
           }
         }
@@ -1426,7 +1426,7 @@ constructor(
       val bitmap = createCollageEditorBitmap(size = size) ?: return@launch
       saveBitmapToMediaStore(
         bitmap = bitmap,
-        fileName = "edge_gallery_image_with_cutouts_${System.currentTimeMillis()}.png",
+        fileName = "jarvis_image_with_cutouts_${System.currentTimeMillis()}.png",
       )
       Log.d(TAG, "Done saving collage editor bitmap to album")
       onDone()
@@ -1441,7 +1441,7 @@ constructor(
       shareBitmap(
         context = context,
         bitmap = bitmap,
-        fileName = "edge_gallery_image_with_cutouts_${System.currentTimeMillis()}.png",
+        fileName = "jarvis_image_with_cutouts_${System.currentTimeMillis()}.png",
       )
       Log.d(TAG, "Done sharing")
       onDone()

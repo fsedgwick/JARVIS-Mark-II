@@ -90,7 +90,7 @@ class GalleryFcmMessagingService : FirebaseMessagingService() {
     val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
     val notificationBuilder =
       NotificationCompat.Builder(this, channelId)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(com.google.ai.edge.gallery.R.drawable.jarvis_monochrome)
         .setContentTitle(title ?: getString(R.string.gallery_news_notification_title))
         .setContentText(messageBody)
         .setAutoCancel(true)
