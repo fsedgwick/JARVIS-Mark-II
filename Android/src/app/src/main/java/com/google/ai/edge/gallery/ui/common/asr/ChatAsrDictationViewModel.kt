@@ -105,7 +105,7 @@ constructor(
    *   session failed.
    */
   fun start(onEndedBySession: (transcript: String, failed: Boolean) -> Unit = { _, _ -> }) {
-    startSession(null, onEndedBySession, false)
+    startSession(null, onEndedBySession, false, manual = true)
   }
 
   // Filter speaker audio before publishing either live or final dictation.
@@ -113,12 +113,13 @@ constructor(
     basicSession: Boolean,
     filter: ((String) -> String)?,
     onEnded: (String, Boolean) -> Unit,
-  ) = startSession(filter, onEnded, basicSession)
+  ) = startSession(filter, onEnded, basicSession, manual = false)
 
   private fun startSession(
     playbackFilter: ((String) -> String)?,
     onEndedBySession: (String, Boolean) -> Unit,
     basicSession: Boolean,
+    manual: Boolean,
   ) {
     if (isDictatingOrPending) {
       if (!_uiState.value.isDictating) {
@@ -127,7 +128,7 @@ constructor(
       return
     }
     lastDictationError = null
-    if (playbackFilter == null) ttsPlaybackController.stop()
+    if (manual) ttsPlaybackController.stop()
     onFinished = null
     this.onEndedBySession = onEndedBySession
     finishRequested = false
@@ -139,9 +140,8 @@ constructor(
       var failed = false
       try {
         asrServiceProvider.runDictationSession(
-          options = if (basicSession) {
-            asrServiceProvider.currentRecordingOptions().copy(basicMicrophoneSession = true)
-          } else null,
+          options = if (manual) null else asrServiceProvider.currentRecordingOptions()
+            .forHandsFree(basicSession, monitoring = playbackFilter != null),
           shouldAbortAfterPrepare = {
             prepared = true
             id != sessionId || finishRequested

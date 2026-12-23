@@ -53,7 +53,15 @@ data class AsrRecordingOptions(
   val externalAudioSource: (() -> ParcelFileDescriptor?)? = null,
   // Use the same offline service without long-running session extras after a disconnect.
   val basicMicrophoneSession: Boolean = false,
+  val playbackMonitor: Boolean = false,
 ) {
+  // The ordinary recognizer microphone can take audio focus away from TTS.
+  internal fun forHandsFree(basic: Boolean, monitoring: Boolean) = copy(
+    basicMicrophoneSession = basic && !monitoring,
+    playbackMonitor = monitoring,
+    showInterimResults = monitoring || showInterimResults,
+  )
+
   companion object {
     val DEFAULT: AsrRecordingOptions = AsrRecordingOptions()
   }

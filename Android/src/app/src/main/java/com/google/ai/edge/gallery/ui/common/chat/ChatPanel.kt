@@ -401,6 +401,9 @@ fun ChatPanel(
             isStreaming = uiState.inProgress,
             lastAgentMessageId = lastAgentMessage?.id,
             lastAgentMessageContent = lastAgentMessage?.content,
+            chat = if (isJarvisChat) {
+                viewModel as? com.google.ai.edge.gallery.ui.llmchat.LlmChatViewModelBase
+            } else null,
             capabilityName = task.id,
         )
     }
@@ -662,34 +665,6 @@ fun ChatPanel(
             ChatTtsControlBanner(
                 ttsController = ttsController
             )
-
-            if (isJarvisChat && viewModel is com.google.ai.edge.gallery.ui.llmchat.LlmChatViewModelBase) {
-                val automatic by viewModel.automaticWebSearch.collectAsState()
-                var confirmWeb by remember { mutableStateOf(false) }
-                androidx.compose.material3.TextButton(onClick = {
-                    if (automatic) viewModel.automaticWebSearch.value = false else confirmWeb = true
-                }) {
-                    Text(if (automatic) "AUTO WEB SEARCH: ON" else "AUTO WEB SEARCH: OFF")
-                }
-                if (confirmWeb) {
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { confirmWeb = false },
-                        title = { Text("Search automatically?") },
-                        text = { Text("JARVIS sends selected factual questions, including dictated text, to Bing and possibly Wikipedia. Avoid sensitive details. You can also leave this off and say “Search the web for…” for one search.") },
-                        confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = {
-                                viewModel.automaticWebSearch.value = true
-                                confirmWeb = false
-                            }) { Text("Enable") }
-                        },
-                        dismissButton = {
-                            androidx.compose.material3.TextButton(onClick = { confirmWeb = false }) {
-                                Text("Cancel")
-                            }
-                        }
-                    )
-                }
-            }
 
             val asrDictationViewModel =
                 rememberChatAsrDictationViewModel(context)

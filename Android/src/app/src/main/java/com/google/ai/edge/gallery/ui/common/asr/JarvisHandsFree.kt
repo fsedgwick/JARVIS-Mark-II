@@ -3,6 +3,7 @@ package com.google.ai.edge.gallery.ui.common.asr
 import android.os.SystemClock
 import com.google.ai.edge.gallery.services.asr.AsrServiceError
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -104,6 +105,7 @@ fun JarvisHandsFreeControls(
 ): Boolean {
 
     var enabled by remember { mutableStateOf(false) }
+    var listenAfterTap by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     val recognitionState by viewModel.uiState.collectAsState()
     var lastHeard by remember { mutableStateOf("") }
@@ -134,6 +136,7 @@ fun JarvisHandsFreeControls(
     LaunchedEffect(enabled, viewModel, ttsController) {
 
         if (!enabled) {
+            listenAfterTap = false
             return@LaunchedEffect
         }
 
@@ -160,6 +163,16 @@ fun JarvisHandsFreeControls(
                 if (viewModel.isDictatingOrPending) {
                     delay(250)
                     continue
+                }
+
+                if (ttsController?.playbackState?.value == TtsPlaybackState.PAUSED) {
+                    delay(100)
+                    continue
+                }
+
+                if (listenAfterTap) {
+                    activated = true
+                    listenAfterTap = false
                 }
 
                 if (resetRecognizer) {
@@ -326,7 +339,7 @@ fun JarvisHandsFreeControls(
                 if (!enabled) break
                 if (interruption != null && !interruption.interrupted && !failed) {
                     // Discard all speaker audio, allowing the speaker to drain at natural end.
-                    delay(if (sessionAllowed()) 100 else 1000)
+                    delay(if (sessionAllowed() || listenAfterTap) 100 else 1000)
                     continue
                 }
                 if (isBusy() && !failed) {
@@ -408,28 +421,36 @@ fun JarvisHandsFreeControls(
     }
 
     Column {
-
-        TextButton(
-            onClick = {
-                if (enabled) {
-                    enabled = false
-                    viewModel.cancel()
-                    status = ""
-                } else {
-                    permission.requestOrRun {
-                        enabled = true
-                        status = "SAY HEY JARVIS"
+        Row {
+            TextButton(
+                onClick = {
+                    if (enabled) {
+                        enabled = false
+                        viewModel.cancel()
+                        status = ""
+                    } else {
+                        permission.requestOrRun {
+                            enabled = true
+                            status = "SAY HEY JARVIS"
+                        }
                     }
                 }
+            ) {
+                Text(
+                    if (enabled) {
+                        "HANDS-FREE: ON"
+                    } else {
+                        "HANDS-FREE: OFF"
+                    }
+                )
             }
-        ) {
-            Text(
-                if (enabled) {
-                    "HANDS-FREE: ON"
-                } else {
-                    "HANDS-FREE: OFF"
-                }
-            )
+
+            if (enabled && voiceBusy && ttsController != null) {
+                TextButton(onClick = {
+                    listenAfterTap = true
+                    ttsController.dismiss()
+                }) { Text("STOP & LISTEN") }
+            }
         }
 
         if (enabled) {

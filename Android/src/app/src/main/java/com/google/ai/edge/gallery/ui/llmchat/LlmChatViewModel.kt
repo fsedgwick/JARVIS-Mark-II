@@ -78,6 +78,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -87,6 +89,11 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 private const val TAG = "AGLlmChatViewModel"
+
+internal data class CompletedReply(val modelName: String, val id: String, val text: String) {
+  fun shouldSpeak(selectedModel: String, autoPlay: Boolean, activeId: String?): Boolean =
+    modelName == selectedModel && text.isNotBlank() && (autoPlay || activeId == id)
+}
 
 @OptIn(ExperimentalApi::class)
 open class LlmChatViewModelBase(
@@ -98,7 +105,10 @@ open class LlmChatViewModelBase(
   ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
   private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ChatViewModel(runtimeExecutor, llmSessionManager, dataStoreRepository, ioDispatcher) {
-  val automaticWebSearch = MutableStateFlow(false)
+  // No replay: restoring history or reopening the screen must never speak old answers.
+  private val completedReplies = MutableSharedFlow<CompletedReply>()
+  internal val repliesForSpeech = completedReplies.asSharedFlow()
+
   private val _uiSystemPrompt = MutableStateFlow("")
   val uiSystemPrompt: StateFlow<String> = _uiSystemPrompt.asStateFlow()
   private val _liveMetrics = MutableStateFlow<InferenceMetrics?>(null)
@@ -397,7 +407,7 @@ open class LlmChatViewModelBase(
         val search = if (
           currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
           attachments.isEmpty() && files.isEmpty()
-        ) JarvisWeb.query(normalizedInput, automaticWebSearch.value) else null
+        ) JarvisWeb.query(normalizedInput) else null
         val evidence = search?.let { JarvisWeb.lookup(it) }
         val jarvisContext = JarvisOnlineTools.getContext(if (search == null) normalizedInput else "")
         val request = AgentRequest(
@@ -530,6 +540,12 @@ open class LlmChatViewModelBase(
                 }
                 try {
                   val reply = getLastMessage(model = model) as? ChatMessageText
+                  if (isCurrentTurn() && !firstRun && reply?.side == ChatSide.AGENT &&
+                    currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT
+                  ) {
+                    // Capture the spoken answer before appending the visual web links.
+                    completedReplies.emit(CompletedReply(model.name, reply.id, reply.content))
+                  }
                   if (evidence != null && isCurrentTurn() && reply?.side == ChatSide.AGENT) {
                     updateLastTextMessageContentIncrementally(
                       model = model,

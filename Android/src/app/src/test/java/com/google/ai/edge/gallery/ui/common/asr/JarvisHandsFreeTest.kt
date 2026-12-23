@@ -1,6 +1,7 @@
 package com.google.ai.edge.gallery.ui.common.asr
 
 import com.google.ai.edge.gallery.services.asr.AsrServiceError
+import com.google.ai.edge.gallery.services.asr.AsrRecordingOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -124,5 +125,25 @@ class JarvisHandsFreeTest {
             assertEquals(MicRecovery.STOP, micRecovery(error, true, 0))
             assertTrue(micErrorMessage(error).isNotBlank())
         }
+    }
+
+    @Test
+    fun playbackAutomaticallyRequestsLiveAudioEvenAfterErrorEleven() {
+        val options = AsrRecordingOptions(showInterimResults = false)
+        for (basic in listOf(true, false)) {
+            val monitor = options.forHandsFree(basic, monitoring = true)
+            assertTrue(monitor.playbackMonitor)
+            assertTrue(monitor.showInterimResults)
+            assertFalse(monitor.basicMicrophoneSession)
+        }
+    }
+
+    @Test
+    fun normalListeningKeepsMicrophoneRecoveryAndUserSettings() {
+        val options = AsrRecordingOptions(showInterimResults = false)
+        val listening = options.forHandsFree(basic = true, monitoring = false)
+        assertFalse(listening.playbackMonitor)
+        assertFalse(listening.showInterimResults)
+        assertTrue(listening.basicMicrophoneSession)
     }
 }
