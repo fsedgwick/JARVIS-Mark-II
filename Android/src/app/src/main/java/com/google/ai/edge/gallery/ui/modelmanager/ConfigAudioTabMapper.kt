@@ -37,6 +37,7 @@ import com.google.ai.edge.gallery.services.asr.SystemSpeechAsrService
 import com.google.ai.edge.gallery.services.asr.SystemSpeechLanguageSupport
 import com.google.ai.edge.gallery.services.tts.DEFAULT_TTS_LANGUAGE_CODE
 import com.google.ai.edge.gallery.services.tts.SystemTtsOfflineLocales
+import com.google.ai.edge.gallery.services.tts.MediaPipeTtsModels
 import com.google.ai.edge.gallery.services.tts.TtsModelIdentifier
 import com.google.ai.edge.gallery.services.tts.TtsSettingsRepository
 import com.google.ai.edge.gallery.services.tts.TtsSettingsUiState
@@ -976,6 +977,15 @@ private fun resolveTtsSupportedLanguages(
   }
 }
 
+internal fun jarvisBritishVoice(engineId: String, voices: List<String>): String? {
+  if (engineId != TtsModelIdentifier.MEDIAPIPE_KOKORO_82M) return null
+  if ("bm_george" in voices) return "bm_george"
+  return voices.firstOrNull { id ->
+    val voice = MediaPipeTtsModels.parseKokoroVoiceId(id)
+    voice != null && voice.localeTag == "en-GB" && !voice.isFemale
+  }
+}
+
 private fun buildTtsVoiceDropdown(
   selectedTtsModel: Model?,
   isEffectiveSystemEngine: Boolean,
@@ -1032,6 +1042,7 @@ private fun buildTtsVoiceDropdown(
     }
 
   return ConfigTtsVoiceDropdownUiState(
+    britishVoiceId = jarvisBritishVoice(engineId, allVoices.map { it.id }),
     isLoading = ttsSettingsUiState.isVoiceListLoading,
     selectedItem = selectedItem,
     items = items,

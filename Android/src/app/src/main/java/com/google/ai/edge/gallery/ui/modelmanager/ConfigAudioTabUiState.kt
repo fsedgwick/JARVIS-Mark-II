@@ -263,6 +263,7 @@ data class ConfigAudioLanguageItemUiState(
  * @property voicePreviewUiState Current loading/playing voice preview state across TTS engines.
  */
 data class ConfigTtsVoiceDropdownUiState(
+  val britishVoiceId: String? = null,
   val isLoading: Boolean = false,
   val selectedItem: ConfigTtsVoiceItemUiState,
   val items: List<ConfigTtsVoiceItemUiState>,

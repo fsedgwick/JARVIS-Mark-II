@@ -1170,6 +1170,19 @@ private fun TtsAudioSection(uiState: ConfigTtsSectionUiState, actions: ConfigAud
     }
   }
 
+  uiState.voiceDropdown.britishVoiceId?.let { voiceId ->
+    OutlinedButton(
+      enabled = !uiState.voiceDropdown.isLoading,
+      onClick = {
+        actions.onStopVoicePreview()
+        actions.onSelectTtsLanguage("en-GB")
+        actions.onSelectTtsVoice(voiceId)
+      },
+    ) {
+      Text(text = stringResource(R.string.jarvis_use_british_voice))
+    }
+  }
+
   // 4. TTS voice dropdown.
   TtsVoiceDropdownSection(
     voiceDropdown = uiState.voiceDropdown,
