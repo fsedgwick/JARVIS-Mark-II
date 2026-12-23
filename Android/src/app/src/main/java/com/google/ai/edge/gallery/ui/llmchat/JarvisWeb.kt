@@ -43,11 +43,11 @@ internal object JarvisWeb {
     """(?i)\b(?:my|mine|me|our|we|i|you|your|here|nearby|offline|password|passcode|token|secret|address|phone|email|account|card|today.s date|time is it|date is it|day is it|the time|the date)\b|@|https?://|\d{7,}"""
   )
 
-  fun query(input: String, automatic: Boolean): String? {
+  fun query(input: String): String? {
     val text = input.trim()
     if (text.length !in 3..240 || text.any { it.isISOControl() }) return null
     command.matchEntire(text)?.let { return it.groupValues[1].trim().ifBlank { null } }
-    if (!automatic || JarvisOnlineTools.isWeatherRequest(text)) return null
+    if (JarvisOnlineTools.isWeatherRequest(text)) return null
     val subject = text.replaceFirst(Regex("(?i)^tell me about "), "")
     return text.takeIf { factual.containsMatchIn(it) && !privateOrLocal.containsMatchIn(subject) }
   }

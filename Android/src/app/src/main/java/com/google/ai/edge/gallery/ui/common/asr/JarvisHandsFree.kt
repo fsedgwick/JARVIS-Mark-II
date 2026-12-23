@@ -96,11 +96,6 @@ internal fun micErrorMessage(error: Exception?): String = when (error) {
     else -> "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
 }
 
-// Some Android speech services take audio focus as soon as recording starts.
-internal fun waitForSpeaker(playback: TtsPlaybackState?, voiceInterrupt: Boolean = false): Boolean =
-    playback == TtsPlaybackState.PAUSED ||
-        (playback == TtsPlaybackState.PLAYING && !voiceInterrupt)
-
 @Composable
 fun JarvisHandsFreeControls(
     viewModel: ChatAsrDictationViewModel,
@@ -110,7 +105,6 @@ fun JarvisHandsFreeControls(
 ): Boolean {
 
     var enabled by remember { mutableStateOf(false) }
-    var voiceInterrupt by remember { mutableStateOf(false) }
     var listenAfterTap by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     val recognitionState by viewModel.uiState.collectAsState()
@@ -171,7 +165,7 @@ fun JarvisHandsFreeControls(
                     continue
                 }
 
-                if (waitForSpeaker(ttsController?.playbackState?.value, voiceInterrupt)) {
+                if (ttsController?.playbackState?.value == TtsPlaybackState.PAUSED) {
                     delay(100)
                     continue
                 }
@@ -198,7 +192,7 @@ fun JarvisHandsFreeControls(
                 val interruption = if (playing) JarvisInterruption() else null
                 fun sessionAllowed(): Boolean =
                     if (interruption != null && !interruption.interrupted) {
-                        voiceInterrupt && ttsController?.playbackState?.value == TtsPlaybackState.PLAYING
+                        ttsController?.playbackState?.value == TtsPlaybackState.PLAYING
                     } else {
                         !isBusy()
                     }
@@ -451,24 +445,18 @@ fun JarvisHandsFreeControls(
                 )
             }
 
-            if (enabled && ttsController != null) {
-                if (voiceBusy) {
-                    TextButton(onClick = {
-                        listenAfterTap = true
-                        ttsController.dismiss()
-                    }) { Text("STOP & LISTEN") }
-                } else {
-                    TextButton(onClick = { voiceInterrupt = !voiceInterrupt }) {
-                        Text(if (voiceInterrupt) "VOICE INTERRUPT: ON" else "VOICE INTERRUPT: OFF")
-                    }
-                }
+            if (enabled && voiceBusy && ttsController != null) {
+                TextButton(onClick = {
+                    listenAfterTap = true
+                    ttsController.dismiss()
+                }) { Text("STOP & LISTEN") }
             }
         }
 
         if (enabled) {
             Text(
                 when {
-                    voiceBusy && voiceInterrupt && recognitionState.isDictating -> "SAY “JARVIS STOP” TO INTERRUPT"
+                    voiceBusy && recognitionState.isDictating -> "SAY “JARVIS STOP” TO INTERRUPT"
                     voiceBusy && status == "LISTENING AFTER REPLY" -> status
                     voiceBusy -> "JARVIS SPEAKING"
                     assistantBusy -> "PROCESSING"

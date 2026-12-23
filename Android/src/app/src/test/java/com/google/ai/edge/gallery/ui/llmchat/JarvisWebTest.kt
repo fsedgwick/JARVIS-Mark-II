@@ -5,19 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JarvisWebTest {
-  @Test fun searchRequiresOptInOrExplicitCommand() {
-    assertNull(JarvisWeb.query("Who invented radar?", false))
-    assertEquals("radar", JarvisWeb.query("Search the web for radar", false))
-    assertEquals("UK news", JarvisWeb.query("Search online for UK news", false))
-    assertEquals("Who invented radar?", JarvisWeb.query("Who invented radar?", true))
-    assertEquals("Tell me about Mars", JarvisWeb.query("Tell me about Mars", true))
+  @Test fun searchIsAutomaticAndAlsoAcceptsExplicitCommands() {
+    assertEquals("radar", JarvisWeb.query("Search the web for radar"))
+    assertEquals("UK news", JarvisWeb.query("Search online for UK news"))
+    assertEquals("Who invented radar?", JarvisWeb.query("Who invented radar?"))
+    assertEquals("Tell me about Mars", JarvisWeb.query("Tell me about Mars"))
   }
 
   @Test fun skipsPrivateLocalAndWeatherQueries() {
     for (text in listOf("What time is it?", "What's the weather in London?", "Hello",
         "Where is my tablet?", "What is the password?", "Search my contacts",
         "What is a@b.com?", "Who are you?", "What is " + "a".repeat(250))) {
-      assertNull(text, JarvisWeb.query(text, true))
+      assertNull(text, JarvisWeb.query(text))
     }
   }
 

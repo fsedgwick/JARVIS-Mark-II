@@ -800,7 +800,7 @@ class SystemSpeechAsrService(
       activeAudioStream.set(stream)
       return stream
     }
-    if (sessionMode != SystemSpeechSessionMode.CONTINUOUS_AUDIO_SOURCE_PIPE) {
+    if (!options.playbackMonitor && sessionMode != SystemSpeechSessionMode.CONTINUOUS_AUDIO_SOURCE_PIPE) {
       return null
     }
     val minBufferSize =
@@ -839,7 +839,7 @@ class SystemSpeechAsrService(
         "AudioRecord failed to start recording (state=${audioRecord.recordingState})"
       }
     } catch (e: Exception) {
-      Log.w(TAG, "Failed to start internal PCM pipe capture; falling back to recognizer mic", e)
+      Log.w(TAG, "Failed to start internal PCM pipe capture", e)
       runCatching { record?.release() }
       pipe?.forEach { fd -> runCatching { fd.close() } }
       return null
@@ -970,15 +970,30 @@ class SystemSpeechAsrService(
 
     val needsAudioStream =
       usesSegmentedSession &&
-        (options.externalAudioSource != null ||
+        (options.playbackMonitor || options.externalAudioSource != null ||
           (!options.basicMicrophoneSession && sessionMode == SystemSpeechSessionMode.CONTINUOUS_AUDIO_SOURCE_PIPE))
     val sessionAudioStream =
       if (needsAudioStream) {
-        withContext(ioDispatcher) { openAudioStreamIfConfigured(options) }
+        try {
+          withContext(ioDispatcher) { openAudioStreamIfConfigured(options) }
+        } catch (e: CancellationException) {
+          if (activeProducerScope === this) closeAudioStreamImmediately()
+          throw e
+        }
       } else {
         closeAudioStreamImmediately()
         null
       }
+    // Never fall back to a recognizer-owned mic during speech. Hands-free will
+    // wait for playback to finish and the tap-to-interrupt action stays available.
+    if (options.playbackMonitor && sessionAudioStream == null) {
+      activeProducerScope = null
+      activeSessionFinished = null
+      activeFinishSession = null
+      sessionFinished.complete(Unit)
+      close(AsrServiceError.AudioRecordingFailed())
+      return@callbackFlow
+    }
     val hasAudioSourcePipe = sessionAudioStream != null
     val sessionIntent = buildRecognizerIntent(options, audioSourcePfd = sessionAudioStream?.readEnd)
     var sessionRecognizer: SpeechRecognizer? = null

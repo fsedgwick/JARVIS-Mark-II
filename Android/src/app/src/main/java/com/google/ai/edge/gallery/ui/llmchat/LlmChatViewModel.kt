@@ -109,7 +109,6 @@ open class LlmChatViewModelBase(
   private val completedReplies = MutableSharedFlow<CompletedReply>()
   internal val repliesForSpeech = completedReplies.asSharedFlow()
 
-  val automaticWebSearch = MutableStateFlow(false)
   private val _uiSystemPrompt = MutableStateFlow("")
   val uiSystemPrompt: StateFlow<String> = _uiSystemPrompt.asStateFlow()
   private val _liveMetrics = MutableStateFlow<InferenceMetrics?>(null)
@@ -408,7 +407,7 @@ open class LlmChatViewModelBase(
         val search = if (
           currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
           attachments.isEmpty() && files.isEmpty()
-        ) JarvisWeb.query(normalizedInput, automaticWebSearch.value) else null
+        ) JarvisWeb.query(normalizedInput) else null
         val evidence = search?.let { JarvisWeb.lookup(it) }
         val jarvisContext = JarvisOnlineTools.getContext(if (search == null) normalizedInput else "")
         val request = AgentRequest(

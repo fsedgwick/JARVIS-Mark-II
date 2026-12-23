@@ -140,9 +140,8 @@ constructor(
       var failed = false
       try {
         asrServiceProvider.runDictationSession(
-          options = if (basicSession) {
-            asrServiceProvider.currentRecordingOptions().copy(basicMicrophoneSession = true)
-          } else null,
+          options = if (manual) null else asrServiceProvider.currentRecordingOptions()
+            .forHandsFree(basicSession, monitoring = playbackFilter != null),
           shouldAbortAfterPrepare = {
             prepared = true
             id != sessionId || finishRequested

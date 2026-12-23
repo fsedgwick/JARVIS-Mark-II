@@ -1,7 +1,7 @@
 package com.google.ai.edge.gallery.ui.common.asr
 
 import com.google.ai.edge.gallery.services.asr.AsrServiceError
-import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState
+import com.google.ai.edge.gallery.services.asr.AsrRecordingOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -128,17 +128,22 @@ class JarvisHandsFreeTest {
     }
 
     @Test
-    fun microphoneWaitsForPlaybackByDefaultAndResumesAfterwards() {
-        assertTrue(waitForSpeaker(TtsPlaybackState.PLAYING))
-        assertTrue(waitForSpeaker(TtsPlaybackState.PAUSED))
-        assertFalse(waitForSpeaker(TtsPlaybackState.ENDED))
-        assertFalse(waitForSpeaker(TtsPlaybackState.STOPPED))
-        assertFalse(waitForSpeaker(TtsPlaybackState.IDLE))
+    fun playbackAutomaticallyRequestsLiveAudioEvenAfterErrorEleven() {
+        val options = AsrRecordingOptions(showInterimResults = false)
+        for (basic in listOf(true, false)) {
+            val monitor = options.forHandsFree(basic, monitoring = true)
+            assertTrue(monitor.playbackMonitor)
+            assertTrue(monitor.showInterimResults)
+            assertFalse(monitor.basicMicrophoneSession)
+        }
     }
 
     @Test
-    fun onlyExplicitVoiceInterruptionCanRecordDuringSpeech() {
-        assertFalse(waitForSpeaker(TtsPlaybackState.PLAYING, voiceInterrupt = true))
-        assertTrue(waitForSpeaker(TtsPlaybackState.PAUSED, voiceInterrupt = true))
+    fun normalListeningKeepsMicrophoneRecoveryAndUserSettings() {
+        val options = AsrRecordingOptions(showInterimResults = false)
+        val listening = options.forHandsFree(basic = true, monitoring = false)
+        assertFalse(listening.playbackMonitor)
+        assertFalse(listening.showInterimResults)
+        assertTrue(listening.basicMicrophoneSession)
     }
 }
