@@ -36,6 +36,33 @@ internal fun resolveJarvisQuestion(transcript: String, activated: Boolean): Jarv
     }
 }
 
+private val stopPhrase = Regex(
+    """\bjarvis[\s,.!?—:;-]+stop\b[\s,.!?—:;-]*""",
+    RegexOption.IGNORE_CASE
+)
+
+// ASR updates are cumulative and can revise earlier words. Never forward an unanchored
+// revision, since it may contain the assistant's own voice.
+internal class JarvisInterruption {
+    private var ignoredCommands = 0
+    var interrupted = false
+        private set
+
+    fun accept(transcript: String, spoken: String, stop: () -> Unit): String {
+        val command = stopPhrase.findAll(transcript).drop(ignoredCommands).firstOrNull() ?: return ""
+        if (!interrupted) {
+            if (stopPhrase.containsMatchIn(spoken)) {
+                // The same echo remains in cumulative updates after playback advances.
+                ignoredCommands++
+                return ""
+            }
+            interrupted = true
+            stop()
+        }
+        return transcript.substring(command.range.last + 1).trim()
+    }
+}
+
 @Composable
 fun JarvisHandsFreeControls(
     viewModel: ChatAsrDictationViewModel,
@@ -47,7 +74,7 @@ fun JarvisHandsFreeControls(
     var enabled by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     val recognitionState by viewModel.uiState.collectAsState()
-var lastHeard by remember { mutableStateOf("") }
+    var lastHeard by remember { mutableStateOf("") }
 
     val latestOnQuestion by rememberUpdatedState(onQuestion)
     val latestAssistantBusy by rememberUpdatedState(assistantBusy)
@@ -97,46 +124,33 @@ var lastHeard by remember { mutableStateOf("") }
 
             while (isActive && enabled) {
 
-                if (isBusy()) {
-
-                    // Don't clear conversation state here: becoming busy right after we triggered a
-                    // question is the normal flow (JARVIS is now answering it), and we want to keep
-                    // listening for a follow-up without the wake word once it's done. If there's no
-                    // follow-up, the shorter follow-up listening window above naturally falls back to
-                    // requiring "Hey Jarvis" again.
-
-                    if (ownsSession) {
-                        viewModel.cancel()
-                        ownsSession = false
-                    }
-
-                    while (
-                        isActive &&
-                        enabled &&
-                        isBusy()
-                    ) {
-                        delay(200)
-                    }
-
-                    delay(1000)
-                    continue
-                }
-
                 if (viewModel.isDictatingOrPending) {
                     delay(250)
                     continue
                 }
 
                 if (resetRecognizer) {
-    status = "REINITIALISING MICROPHONE"
+                    status = "REINITIALISING MICROPHONE"
+                    viewModel.resetHandsFreeRecognizer()
+                    resetRecognizer = false
+                    delay(400)
+                    continue
+                }
 
-    viewModel.resetHandsFreeRecognizer()
+                val playing = ttsController?.playbackState?.value == TtsPlaybackState.PLAYING
+                if (!playing && isBusy()) {
+                    delay(100)
+                    continue
+                }
 
-    resetRecognizer = false
+                val interruption = if (playing) JarvisInterruption() else null
+                fun sessionAllowed(): Boolean =
+                    if (interruption != null && !interruption.interrupted) {
+                        ttsController?.playbackState?.value == TtsPlaybackState.PLAYING
+                    } else {
+                        !isBusy()
+                    }
 
-    delay(400)
-    continue
-}
                 status = if (activated) {
                     "LISTENING FOR YOUR QUESTION"
                 } else {
@@ -161,9 +175,30 @@ var lastHeard by remember { mutableStateOf("") }
 
                 ownsSession = true
 
-                viewModel.start { transcript, error ->
+                fun onEnded(transcript: String, error: Boolean) {
                     result = transcript
                     failed = error
+                }
+
+                if (interruption != null && ttsController != null) {
+                    viewModel.startDuringPlayback({ text ->
+                        if (!enabled || !sessionAllowed()) {
+                            ""
+                        } else {
+                            val spoken = ttsController.sentences.value
+                                .getOrNull(ttsController.currentSentenceIndex.value)?.cleanSpokenText.orEmpty()
+                            interruption.accept(text, spoken) {
+                                ttsController.stop()
+                                activated = true
+                                status = "LISTENING FOR YOUR QUESTION"
+                                recordingStarted = SystemClock.elapsedRealtime()
+                                lastActivity = recordingStarted
+                                heardSpeech = false
+                            }
+                        }
+                    }, ::onEnded)
+                } else {
+                    viewModel.start(::onEnded)
                 }
 
                 delay(100)
@@ -171,7 +206,7 @@ var lastHeard by remember { mutableStateOf("") }
                 while (
                     isActive &&
                     enabled &&
-                    !isBusy() &&
+                    sessionAllowed() &&
                     viewModel.isDictatingOrPending &&
                     result == null
                 ) {
@@ -180,6 +215,13 @@ var lastHeard by remember { mutableStateOf("") }
                     val state = viewModel.uiState.value
 
                     if (state.isDictating) {
+
+                        // Playback can last longer than a normal question. Start the
+                        // follow-up window only once the command has stopped the voice.
+                        if (interruption != null && !interruption.interrupted) {
+                            delay(100)
+                            continue
+                        }
 
                         if (recordingStarted == 0L) {
                             recordingStarted = now
@@ -209,7 +251,7 @@ var lastHeard by remember { mutableStateOf("") }
                             heardSpeech && now - lastActivity >= silenceThresholdMs
 
                         val timeLimit =
-                            now - recordingStarted >= maxRecordingMs
+                            now - recordingStarted >= (if (interruption != null) 7000 else maxRecordingMs)
 
                         if (silenceDetected || timeLimit) {
 
@@ -222,7 +264,7 @@ var lastHeard by remember { mutableStateOf("") }
                             while (
                                 isActive &&
                                 enabled &&
-                                !isBusy() &&
+                                sessionAllowed() &&
                                 viewModel.isDictatingOrPending &&
                                 result == null &&
                                 waited < 6000
@@ -248,8 +290,13 @@ var lastHeard by remember { mutableStateOf("") }
 
                 ownsSession = false
 
-                if (!enabled || isBusy()) {
-                    activated = false
+                if (!enabled) break
+                if (interruption != null && !interruption.interrupted && !failed) {
+                    // Discard all speaker audio, allowing the speaker to drain at natural end.
+                    delay(if (sessionAllowed()) 100 else 1000)
+                    continue
+                }
+                if (isBusy() && !failed) {
                     continue
                 }
 
@@ -273,6 +320,11 @@ var lastHeard by remember { mutableStateOf("") }
                 failedAttempts = 0
 
                 val transcript = result.orEmpty().trim()
+                // Some engines end the utterance immediately after the command.
+                if (interruption?.interrupted == true && transcript.isBlank() &&
+                    SystemClock.elapsedRealtime() - recordingStarted < 7000
+                ) continue
+
                 lastHeard = transcript.ifBlank { "(No speech recognised)" }
 
                 val resolved = resolveJarvisQuestion(transcript, activated)
@@ -290,7 +342,11 @@ var lastHeard by remember { mutableStateOf("") }
                     resetRecognizer = true
                     latestOnQuestion(question)
 
-                    delay(1500)
+                    for (tick in 1..15) {
+                        if (ttsController?.playbackState?.value == TtsPlaybackState.PLAYING) break
+                        delay(100)
+                    }
+                    continue
 
                 } else if (activated && transcript.isBlank()) {
                     activated = false
@@ -334,6 +390,7 @@ var lastHeard by remember { mutableStateOf("") }
         if (enabled) {
             Text(
                 when {
+                    voiceBusy && recognitionState.isDictating -> "SAY “JARVIS STOP” TO INTERRUPT"
                     voiceBusy -> "JARVIS SPEAKING"
                     assistantBusy -> "PROCESSING"
                     else -> status

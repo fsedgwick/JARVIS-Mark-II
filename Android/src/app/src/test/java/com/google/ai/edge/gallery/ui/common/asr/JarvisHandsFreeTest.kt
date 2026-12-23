@@ -69,4 +69,31 @@ class JarvisHandsFreeTest {
         assertTrue(result.activated)
         assertEquals("turn on the lights", result.question)
     }
+
+    @Test
+    fun interruptsOnceAndKeepsOnlyTheFollowUp() {
+        val listener = JarvisInterruption()
+        var stops = 0
+        fun hear(text: String) = listener.accept(text, "") { stops++ }
+        assertEquals("", hear("speaker echo hey Jarvis"))
+        assertEquals(0, stops)
+        assertEquals("", hear("speaker echo hey Jarvis, STOP!"))
+        assertEquals(1, stops)
+        assertEquals("What time is it?", hear("echo Jarvis stop. What time is it?"))
+        assertEquals("", hear("unanchored revision"))
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun ignoresOrdinarySpeechAndTheAssistantExplainingTheCommand() {
+        for (text in listOf("stop", "Jarvis", "Jarvis stopped", "notjarvis stop", "Hey Jarvis")) {
+            assertEquals("", JarvisInterruption().accept(text, "") { error("unexpected stop") })
+        }
+        val listener = JarvisInterruption()
+        assertEquals("", listener.accept("Jarvis stop", "Say Jarvis, stop!") { error("echo") })
+        assertEquals("", listener.accept("Jarvis stop next sentence", "") { error("stale echo") })
+        assertFalse(listener.interrupted)
+        assertEquals("tell me", listener.accept("Jarvis stop next sentence Jarvis stop tell me", "") {})
+        assertTrue(listener.interrupted)
+    }
 }

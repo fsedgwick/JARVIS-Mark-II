@@ -133,3 +133,9 @@ The inspected fallback system prompt says J.A.R.V.I.S. Mark II, calm/confident/p
 ## Next Codex task
 
 Read this file and AGENTS.md, inspect git status and the current checkout, configure the Android SDK/toolchain and run the existing unit tests and debug APK build. Establish the baseline before implementing a specific requested feature. Report real results and blockers, then propose the smallest next change. The initial handover did not run tests or change app code.
+
+### Hands-free voice interruption
+
+With hands-free enabled in foreground chat, the existing recognizer listens during playback for “Jarvis stop”. Live recognition stops playback and keeps the microphone session open for a follow-up without “Hey Jarvis”. Only text following the command is eligible for submission. A command in the current spoken sentence is treated as possible speaker echo. Manual dictation retains its previous playback behaviour.
+
+Device verification pending. Test a long reply on the tablet, interrupt mid-sentence with and without a pause before the next question, and verify natural playback, speaker echo rejection and microphone shutdown on backgrounding. Latency depends on recognition updates and audio routing.
