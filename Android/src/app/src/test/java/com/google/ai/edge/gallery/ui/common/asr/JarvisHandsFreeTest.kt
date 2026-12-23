@@ -1,5 +1,6 @@
 package com.google.ai.edge.gallery.ui.common.asr
 
+import com.google.ai.edge.gallery.services.asr.AsrServiceError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -95,5 +96,25 @@ class JarvisHandsFreeTest {
         assertFalse(listener.interrupted)
         assertEquals("tell me", listener.accept("Jarvis stop next sentence Jarvis stop tell me", "") {})
         assertTrue(listener.interrupted)
+    }
+
+    @Test
+    fun playbackFailureDoesNotExhaustOrdinaryListeningRetries() {
+        val busy = AsrServiceError.RecognizerBusy()
+        assertEquals(MicRecovery.WAIT_FOR_PLAYBACK, micRecovery(busy, true, 2))
+        assertEquals(MicRecovery.WAIT_FOR_PLAYBACK, micRecovery(null, true, 0))
+        assertEquals(MicRecovery.RESTART, micRecovery(busy, false, 0))
+        assertEquals(MicRecovery.RESTART, micRecovery(null, false, 1))
+        assertEquals(MicRecovery.STOP, micRecovery(busy, false, 2))
+    }
+
+    @Test
+    fun configurationErrorsGiveGuidanceWithoutRetries() {
+        for (error in listOf(AsrServiceError.AudioPermissionDenied(), SecurityException(),
+            AsrServiceError.ModelNotDownloaded(), AsrServiceError.HardwareNotSupported())) {
+            assertEquals(MicRecovery.STOP, micRecovery(error, false, 0))
+            assertEquals(MicRecovery.STOP, micRecovery(error, true, 0))
+            assertTrue(micErrorMessage(error).isNotBlank())
+        }
     }
 }

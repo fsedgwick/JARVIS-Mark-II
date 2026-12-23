@@ -71,7 +71,7 @@ constructor(
   private val _uiState = MutableStateFlow(ChatAsrDictationUiState())
   val uiState: StateFlow<ChatAsrDictationUiState> = _uiState.asStateFlow()
 
-  var lastDictationError: String? = null
+  var lastDictationError: Exception? = null
     private set
   private var sessionJob: Job? = null
   private var activeService: AsrService? = null
@@ -154,21 +154,13 @@ constructor(
           },
         )
       } catch (e: CancellationException) {
-        lastDictationError =
-    "${e.javaClass.simpleName}: ${e.message}"
         throw e
       } catch (e: Exception) {
-        if (!prepared) {
-          Log.w(TAG, "Failed to prepare ASR service", e)
-          lastDictationError = "${e.javaClass.simpleName}: ${e.message}"
-          failed = true
-        } else {
+        if (id != sessionId) return@launch
+        failed = !prepared || e !is AsrServiceError.NoSpeechDetected
+        if (failed) {
           Log.w(TAG, "ASR session failed", e)
-          // Ending without speech is not a failure: nothing was said.
-          failed = e !is AsrServiceError.NoSpeechDetected
-          if (failed) {
-            lastDictationError = "${e.javaClass.simpleName}: ${e.message}"
-          }
+          lastDictationError = e
         }
       }
       if (id == sessionId) {
@@ -249,15 +241,12 @@ constructor(
     sessionJob = null
   }
 
- suspend fun resetHandsFreeRecognizer() {
+  suspend fun resetHandsFreeRecognizer() {
     cancel()
-
     asrServiceProvider.cancelAll()
+    asrServiceProvider.releaseSelectedRecognizer()
+  }
 
-    asrServiceProvider.activeEngineType.value?.let { engine ->
-        asrServiceProvider.releaseEngine(engine)
-    }
-}
   override fun onCleared() {
     tearDownSession()
   }

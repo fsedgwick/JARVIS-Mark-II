@@ -1,6 +1,7 @@
 package com.google.ai.edge.gallery.ui.common.asr
 
 import android.os.SystemClock
+import com.google.ai.edge.gallery.services.asr.AsrServiceError
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +62,35 @@ internal class JarvisInterruption {
         }
         return transcript.substring(command.range.last + 1).trim()
     }
+}
+
+internal enum class MicRecovery { WAIT_FOR_PLAYBACK, RESTART, STOP }
+
+internal fun micRecovery(error: Exception?, monitoring: Boolean, previousFailures: Int): MicRecovery =
+    when {
+        error is AsrServiceError.AudioPermissionDenied || error is SecurityException ||
+            error is AsrServiceError.ModelNotDownloaded ||
+            error is AsrServiceError.HardwareNotSupported -> MicRecovery.STOP
+        monitoring -> MicRecovery.WAIT_FOR_PLAYBACK
+        previousFailures >= 2 -> MicRecovery.STOP
+        else -> MicRecovery.RESTART
+    }
+
+internal fun micErrorMessage(error: Exception?): String = when (error) {
+    is AsrServiceError.AudioPermissionDenied, is SecurityException ->
+        "Allow microphone access for JARVIS in Android settings."
+    is AsrServiceError.ModelNotDownloaded ->
+        "Download the selected speech recognition model or choose another recognizer."
+    is AsrServiceError.HardwareNotSupported ->
+        "Choose a speech recognizer supported by this device."
+    is AsrServiceError.RecognizerBusy ->
+        "Speech recognizer busy. Close other voice apps and try again."
+    is AsrServiceError.NetworkError ->
+        "Speech recognition needs a connection. Check Wi-Fi or select an offline recognizer."
+    is AsrServiceError.AudioRecordingFailed ->
+        "Recording failed. Check Android microphone access and close other recording apps."
+    null -> "Timed out starting speech recognition."
+    else -> "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
 }
 
 @Composable
@@ -301,19 +331,29 @@ fun JarvisHandsFreeControls(
                 }
 
                 if (failed) {
-
-                    failedAttempts++
-
-                    if (failedAttempts >= 3) {
-                       status = "MICROPHONE ERROR: " +
-    (viewModel.lastDictationError
-        ?: "Timed out waiting for speech recognition")
-                        enabled = false
-                        break
+                    val error = viewModel.lastDictationError
+                    val monitoring = interruption != null && !interruption.interrupted
+                    when (micRecovery(error, monitoring, failedAttempts)) {
+                        MicRecovery.WAIT_FOR_PLAYBACK -> {
+                            // Some devices cannot record while the speaker is active.
+                            // Keep hands-free enabled and resume once this reply has drained.
+                            status = "LISTENING AFTER REPLY"
+                            while (isActive && enabled && isBusy()) delay(100)
+                            if (!enabled) break
+                            delay(1000)
+                        }
+                        MicRecovery.RESTART -> {
+                            failedAttempts++
+                            status = "RESTARTING MICROPHONE"
+                            delay(1500)
+                        }
+                        MicRecovery.STOP -> {
+                            status = "MICROPHONE ERROR: " + micErrorMessage(error)
+                            enabled = false
+                            break
+                        }
                     }
-
-                    status = "RESTARTING MICROPHONE"
-                    delay(1500)
+                    resetRecognizer = true
                     continue
                 }
 
@@ -391,6 +431,7 @@ fun JarvisHandsFreeControls(
             Text(
                 when {
                     voiceBusy && recognitionState.isDictating -> "SAY “JARVIS STOP” TO INTERRUPT"
+                    voiceBusy && status == "LISTENING AFTER REPLY" -> status
                     voiceBusy -> "JARVIS SPEAKING"
                     assistantBusy -> "PROCESSING"
                     else -> status
