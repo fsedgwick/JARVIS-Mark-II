@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.google.ai.edge.gallery.R
+import com.google.ai.edge.gallery.ui.common.JarvisHeader
 import com.google.ai.edge.gallery.ui.common.buildTrackableUrlAnnotatedString
 
 /** A composable for Gemma Terms of Use dialog, shown once before a Gemma model is downloaded. */
@@ -57,11 +58,11 @@ fun GemmaTermsOfUseDialog(
   Dialog(onDismissRequest = onCancel) {
     Card(shape = RoundedCornerShape(28.dp)) {
       Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-        // Title.
+        JarvisHeader(Modifier.padding(top = 20.dp))
         val titleColor = MaterialTheme.colorScheme.onSurface
         BasicText(
           stringResource(R.string.tos_dialog_title_gemma),
-          modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+          modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
           style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
           color = { titleColor },
           maxLines = 1,
@@ -72,7 +73,7 @@ fun GemmaTermsOfUseDialog(
         Column(modifier = Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false)) {
           Text(
             buildAnnotatedString {
-              append("Gemma models on the Google AI Edge Gallery app are governed by the ")
+              append("Gemma models in JARVIS are governed by the ")
               append(
                 buildTrackableUrlAnnotatedString(
                   url = "https://ai.google.dev/gemma/terms",

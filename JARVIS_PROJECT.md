@@ -93,11 +93,14 @@ The inspected fallback system prompt says J.A.R.V.I.S. Mark II, calm/confident/p
 
 ## UI and model provisioning state
 
+- J.A.R.V.I.S. Mark II uses an original segmented J and twin bars for its launcher, splash, dialogs, notifications and shared learning cards. The default Material palette is navy and cyan. Explicit Light and Auto choices are retained. The app terms and Gemma dialog keep their legal, model and privacy links. Keep the internal namespace, legacy deep links, provider names and attribution intact.
+- Check the launcher with standard and themed icons, then check first-run terms, Settings, Models, chat, voice previews, notification icons and exported cards on the tablet.
+
 - On first launch, accepting the app terms automatically queues missing Gemma-4-E2B-it and Kokoro 82M downloads after model discovery. No separate setup tap is required. Home checks for validated unmetered Wi-Fi while Home is resumed, and uses the existing memory, access and notification checks. Keep Wi-Fi connected during transfers. The initial wait survives reopening Home and can be cancelled. Later launches, upgrades and intentional deletions do not trigger a new setup. Use **Download missing models** for manual retries. The existing downloaders control ongoing transfers, retries and partial file support.
 - A setup download of Kokoro enables automatic speech and prefers George or another British male when available unless an explicit engine selection exists. Already installed models keep their settings. Setup does not install ASR, replace an existing model, or accept agreements on the user's behalf.
 - Tablet validation pending. Check fresh setup, offline wait and cancellation, an interrupted download, one model already installed, reopening with both present, spoken replies and preserving an explicitly chosen engine.
 
-- A custom home screen and dark chat styling have been installed and observed on the tablet. Some Gallery-derived screens/labels, the model-selection page, first-run agreements and splash/loading experience were reported as unfinished. Inspect latest source/device before redesigning; the current ChatPanel also includes a custom welcome.
+- The original custom home screen and dark chat styling were observed on the tablet before the broader branding pass.
 - Downloaded preferred Gemma can be selected automatically when entering chat (existing navigation shortcut). This shortcut is independent of the setup card. Verify persistence on compatible upgrades.
 - Keep technical model information visible in model/settings areas without presenting the assistant as "Gemma" by default. Do not hide required licenses or misrepresent the underlying model.
 - Implement a branded first-run model/setup screen, useful progress and actionable errors; retain legitimate original licenses and consent. No forced redownload on normal closure or compatible APK upgrade.

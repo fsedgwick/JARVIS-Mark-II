@@ -57,7 +57,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.google.ai.edge.gallery.GalleryEvent
+import com.google.ai.edge.gallery.ui.theme.jarvisDarkScheme
 import com.google.ai.edge.gallery.R
 import com.google.ai.edge.gallery.data.BuiltInTaskId
 import com.google.ai.edge.gallery.data.ConfigKeys
@@ -262,26 +262,7 @@ fun ChatView(
     val jarvisChat =
         task.id == BuiltInTaskId.LLM_CHAT
 
-    val chatColors = if (jarvisChat) {
-        darkColorScheme(
-            primary = Color(0xFF31D2F5),
-            onPrimary = Color(0xFF04121C),
-            primaryContainer = Color(0xFF123B4F),
-            onPrimaryContainer = Color(0xFFDBF8FF),
-            secondary = Color(0xFF7BC5E1),
-            secondaryContainer = Color(0xFF132F40),
-            onSecondaryContainer = Color(0xFFDBF8FF),
-            background = Color(0xFF050B14),
-            onBackground = Color(0xFFE5F2FA),
-            surface = Color(0xFF07111E),
-            onSurface = Color(0xFFE5F2FA),
-            surfaceVariant = Color(0xFF122535),
-            onSurfaceVariant = Color(0xFF9CB6C9),
-            outline = Color(0xFF365B70),
-        )
-    } else {
-        MaterialTheme.colorScheme
-    }
+    val chatColors = if (jarvisChat) jarvisDarkScheme else MaterialTheme.colorScheme
 
     MaterialTheme(colorScheme = chatColors) {
 

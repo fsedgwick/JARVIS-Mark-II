@@ -29,7 +29,7 @@ import dagger.hilt.android.EntryPointAccessors
 
 class NotificationReceiver : BroadcastReceiver() {
   private val DEFAULT_CHANNEL_ID = "ai_edge_gallery_notification_channel"
-  private val DEFAULT_CHANNEL_NAME = "AI Edge Gallery Notifications"
+  private val DEFAULT_CHANNEL_NAME = "JARVIS notifications"
 
   override fun onReceive(context: Context, intent: Intent) {
     Log.d(TAG, "onReceive called with intent: $intent")
@@ -75,7 +75,7 @@ class NotificationReceiver : BroadcastReceiver() {
 
       val notificationBuilder =
         NotificationCompat.Builder(context, channelId)
-          .setSmallIcon(android.R.drawable.ic_dialog_info)
+          .setSmallIcon(com.google.ai.edge.gallery.R.drawable.jarvis_monochrome)
           .setContentTitle(title)
           .setContentText(message)
           .setAutoCancel(true)

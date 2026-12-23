@@ -214,8 +214,8 @@ class DefaultDataStoreRepository(
     return runBlocking {
       val settings = dataStore.data.first()
       val curTheme = settings.theme
-      // Use "auto" as the default theme.
-      if (curTheme == Theme.THEME_UNSPECIFIED) Theme.THEME_AUTO else curTheme
+      // Start in the navy palette and honour saved preferences.
+      if (curTheme == Theme.THEME_UNSPECIFIED) Theme.THEME_DARK else curTheme
     }
   }
 

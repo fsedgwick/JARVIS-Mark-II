@@ -232,7 +232,7 @@ fun GridMakerDialog(
                 viewModel.shareBitmap(
                   context = context,
                   bitmap = bitmap,
-                  fileName = "ai_edge_gallery_cutout_grid_${System.currentTimeMillis()}.png",
+                  fileName = "jarvis_cutout_grid_${System.currentTimeMillis()}.png",
                 )
               }
             },
@@ -254,7 +254,7 @@ fun GridMakerDialog(
               if (bitmap != null) {
                 viewModel.saveBitmapToAlbum(
                   bitmap = bitmap,
-                  fileName = "ai_edge_gallery_cutout_grid_${System.currentTimeMillis()}.png",
+                  fileName = "jarvis_cutout_grid_${System.currentTimeMillis()}.png",
                   onDone = { onSaved() },
                 )
               }

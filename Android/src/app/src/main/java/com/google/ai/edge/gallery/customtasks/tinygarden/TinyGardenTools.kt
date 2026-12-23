@@ -77,6 +77,7 @@ class TinyGardenTools(val onFunctionCalled: (command: TinyGardenCommand) -> Unit
         "daisy" -> TinyGardenItem.DAISY.ordinal
         "rose" -> TinyGardenItem.ROSE.ordinal
         "special",
+        "jarvis",
         "edge gallery",
         "secret" -> TinyGardenItem.SPECIAL.ordinal
         else -> -1

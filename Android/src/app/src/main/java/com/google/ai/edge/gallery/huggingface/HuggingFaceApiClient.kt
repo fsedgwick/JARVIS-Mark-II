@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "AGHfApiClient"
 private const val HF_API_BASE_URL = "https://huggingface.co/api"
-private const val USER_AGENT = "AIEdgeGallery/1.0 (Android)"
+private const val USER_AGENT = "JarvisMarkII/1.0 (Android)"
 
 /** HTTP status exception surfaced by [HuggingFaceApiClient.executeGetRequest]. */
 class HfHttpException(val statusCode: Int, message: String) : IOException(message)

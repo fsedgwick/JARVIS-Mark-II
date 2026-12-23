@@ -16,7 +16,6 @@
 
 package com.google.ai.edge.gallery.customtasks.smartalbum
 
-import android.R as AndroidR
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -987,14 +986,14 @@ open class SmartAlbumViewModel(
       app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
     val channelId = "ai_edge_gallery_notification_channel"
-    val channelName = "AI Edge Gallery Notifications"
+    val channelName = "JARVIS notifications"
 
     val channel = NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_HIGH)
     notificationManager.createNotificationChannel(channel)
 
     val notification =
       NotificationCompat.Builder(app, channelId)
-        .setSmallIcon(AndroidR.drawable.ic_dialog_info)
+        .setSmallIcon(com.google.ai.edge.gallery.R.drawable.jarvis_monochrome)
         .setContentTitle(app.getString(R.string.task_label_smart_album))
         .setContentText(app.getString(R.string.smartalbum_indexing_complete_content))
         .setPriority(NotificationCompat.PRIORITY_HIGH)
