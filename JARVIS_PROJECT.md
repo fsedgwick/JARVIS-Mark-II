@@ -93,7 +93,7 @@ The inspected fallback system prompt says J.A.R.V.I.S. Mark II, calm/confident/p
 
 ## UI and model provisioning state
 
-- Home offers **Set up automatically** after terms acceptance and model discovery. One confirmation queues missing Gemma-4-E2B-it and Kokoro 82M downloads, checks for validated unmetered Wi-Fi while Home is resumed, and uses the existing memory, access and notification checks. Keep Wi-Fi connected during transfers. The initial wait can be cancelled. The existing downloaders control ongoing transfers, retries and partial file support.
+- On first launch, accepting the app terms automatically queues missing Gemma-4-E2B-it and Kokoro 82M downloads after model discovery. No separate setup tap is required. Home checks for validated unmetered Wi-Fi while Home is resumed, and uses the existing memory, access and notification checks. Keep Wi-Fi connected during transfers. The initial wait survives reopening Home and can be cancelled. Later launches, upgrades and intentional deletions do not trigger a new setup. Use **Download missing models** for manual retries. The existing downloaders control ongoing transfers, retries and partial file support.
 - A setup download of Kokoro enables automatic speech and prefers George or another British male when available unless an explicit engine selection exists. Already installed models keep their settings. Setup does not install ASR, replace an existing model, or accept agreements on the user's behalf.
 - Tablet validation pending. Check fresh setup, offline wait and cancellation, an interrupted download, one model already installed, reopening with both present, spoken replies and preserving an explicitly chosen engine.
 

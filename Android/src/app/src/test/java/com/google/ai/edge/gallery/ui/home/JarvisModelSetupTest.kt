@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JarvisModelSetupTest {
+  @Test fun firstLaunchAutomaticallyQueuesBothMissingModels() {
+    val models = listOf("Gemma", "Kokoro")
+    assertEquals(models, initialSetupQueue(true, models.associateWith { Status.NOT_DOWNLOADED }))
+  }
+
+  @Test fun reopeningAfterCancellationOrDeletionDoesNotQueueDownloads() {
+    assertTrue(initialSetupQueue(false, mapOf("Gemma" to Status.NOT_DOWNLOADED)).isEmpty())
+  }
+
+  @Test fun firstLaunchLeavesExistingPausedAndFailedModelsAlone() {
+    val statuses = Status.entries.associateBy { it.name }
+    assertEquals(listOf("NOT_DOWNLOADED"), initialSetupQueue(true, statuses))
+  }
+
   @Test fun freshInstallQueuesBothModels() {
     val models = listOf("Gemma", "Kokoro")
     val statuses = models.associateWith { ModelDownloadStatus(Status.NOT_DOWNLOADED) }

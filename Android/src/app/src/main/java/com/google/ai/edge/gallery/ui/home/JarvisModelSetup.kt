@@ -7,7 +7,6 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -25,6 +24,17 @@ import com.google.ai.edge.gallery.ui.modelmanager.ModelManagerUiState
 import com.google.ai.edge.gallery.ui.modelmanager.ModelManagerViewModel
 
 private const val KOKORO = TtsModelIdentifier.MEDIAPIPE_KOKORO_82M
+
+private const val PENDING = "pending_models"
+private fun Context.setupPreferences() = getSharedPreferences("jarvis_setup", Context.MODE_PRIVATE)
+
+// Only the first-run terms acceptance schedules setup. An upgrade or deletion must not trigger it.
+internal fun Context.queueFirstLaunchSetup() {
+  setupPreferences().edit().putBoolean(PENDING, true).apply()
+}
+
+internal fun initialSetupQueue(pending: Boolean, models: Map<String, Status?>): List<String> =
+  if (pending) models.filterValues { it == Status.NOT_DOWNLOADED }.keys.toList() else emptyList()
 
 internal fun needsJarvisDownload(status: Status?) =
   status == Status.NOT_DOWNLOADED || status == Status.PARTIALLY_DOWNLOADED || status == Status.FAILED
@@ -52,23 +62,38 @@ internal fun JarvisModelSetup(manager: ModelManagerViewModel, state: ModelManage
   val kokoro = state.supplementaryModels.firstOrNull { it.ttsProfile?.engineModelId == KOKORO }
   val models = listOfNotNull(gemma, kokoro)
   val statuses = state.modelDownloadStatus
-  if (models.size == 2 && models.all { statuses[it.name]?.status == Status.SUCCEEDED }) return
+  val prefs = remember(context) { context.setupPreferences() }
+  var queued by remember {
+    mutableStateOf(initialSetupQueue(
+      prefs.getBoolean(PENDING, false), models.associate { it.name to statuses[it.name]?.status }
+    ))
+  }
+  fun clearQueue() {
+    queued = emptyList()
+    prefs.edit().remove(PENDING).apply()
+  }
+  if (models.size == 2 && models.all { statuses[it.name]?.status == Status.SUCCEEDED }) {
+    LaunchedEffect(Unit) { clearQueue() }
+    return
+  }
   val missing = models.filter { needsJarvisDownload(statuses[it.name]?.status) }
   val gates = rememberModelDownloadGates(manager)
   ModelDownloadGatesHost(gates)
   var checking by remember { mutableStateOf(false) }
-  var queued by rememberSaveable { mutableStateOf(listOf<String>()) }
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   LaunchedEffect(queued, lifecycle, missing.map { it.name }) {
-    if (queued.isEmpty()) return@LaunchedEffect
+    if (queued.isEmpty()) {
+      prefs.edit().remove(PENDING).apply()
+      return@LaunchedEffect
+    }
     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
       val requested = missing.filter { it.name in queued }
       if (requested.isEmpty()) {
-        queued = emptyList()
+        clearQueue()
         return@repeatOnLifecycle
       }
       while (!context.onSetupWifi()) delay(2000)
-      queued = emptyList()
+      clearQueue()
       checking = true
       fun abort() {
         requested.forEach(manager::forgetUserStartedDownload)
@@ -115,13 +140,13 @@ internal fun JarvisModelSetup(manager: ModelManagerViewModel, state: ModelManage
         }
         if (queued.isNotEmpty()) {
           Text("Waiting for unmetered Wi-Fi. Keep this screen open.")
-          TextButton(onClick = { queued = emptyList() }) { Text("Cancel setup") }
+          TextButton(onClick = { clearQueue() }) { Text("Cancel setup") }
         } else {
           Button(
             enabled = !checking,
             onClick = { queued = missing.map { it.name } },
           ) {
-            Text(if (checking) "Checking access…" else "Set up automatically ($size)")
+            Text(if (checking) "Checking access…" else "Download missing models ($size)")
           }
         }
       }
