@@ -75,6 +75,8 @@ The inspected fallback system prompt says J.A.R.V.I.S. Mark II, calm/confident/p
 
 ### Speech output
 
+- In chat Audio settings, select Kokoro 82M (TTS) and tap **Use British male voice**. The shortcut appears when the engine lists a British male voice. It sets English (UK) and prefers George (`bm_george`), falling back to the first available British male in the list. Existing choices stay unchanged until tapped. Use the normal voice picker to preview alternatives. Verify sound and persistence after reopening on the tablet.
+
 - Earlier issue: autoplay audio was cut up/lagging while manual replay was smooth; responses were also long and slow.
 - Inspected `TtsPlaybackController` uses default speed 1.25x and returns early from LLM chat autoplay until the response is complete. `TtsChatEffects` still forwards streaming updates and final completion.
 - An experimental change buffering a full sentence was reverted during debugging. Do not reintroduce speculative buffering without reproducing the issue.
