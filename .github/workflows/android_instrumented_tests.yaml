@@ -51,7 +51,25 @@ jobs:
           arch: x86_64
           profile: pixel_6
           working-directory: ./Android/src
-          script: ./gradlew :app:connectedDebugAndroidTest --tests "com.google.ai.edge.gallery.MainActivitySmokeTest"
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.google.ai.edge.gallery.MainActivitySmokeTest
+
+      - name: Verify the startup smoke test ran
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          results = Path("app/build/outputs/androidTest-results/connected")
+          ran = [
+              case.get("name")
+              for report in results.rglob("TEST-*.xml")
+              for case in ET.parse(report).iter("testcase")
+              if case.get("classname") == "com.google.ai.edge.gallery.MainActivitySmokeTest"
+              and case.find("skipped") is None
+          ]
+          if not ran:
+              raise SystemExit("No executed MainActivitySmokeTest found in connected test reports")
+          PYTHON
 
       - name: Upload test report
         if: always()
