@@ -83,6 +83,8 @@ internal fun micErrorMessage(error: Exception?): String = when (error) {
         "Download the selected speech recognition model or choose another recognizer."
     is AsrServiceError.HardwareNotSupported ->
         "Choose a speech recognizer supported by this device."
+    is AsrServiceError.ServiceDisconnected ->
+        "Speech service disconnected (11). Update Speech Recognition & Synthesis by Google and restart the tablet."
     is AsrServiceError.RecognizerBusy ->
         "Speech recognizer busy. Close other voice apps and try again."
     is AsrServiceError.NetworkError ->
@@ -145,6 +147,7 @@ fun JarvisHandsFreeControls(
 
         var activated = false
         var ownsSession = false
+        var basicSession = false
         var failedAttempts = 0
         var resetRecognizer = false
 
@@ -211,7 +214,7 @@ fun JarvisHandsFreeControls(
                 }
 
                 if (interruption != null && ttsController != null) {
-                    viewModel.startDuringPlayback({ text ->
+                    viewModel.startHandsFree(basicSession, { text ->
                         if (!enabled || !sessionAllowed()) {
                             ""
                         } else {
@@ -228,7 +231,7 @@ fun JarvisHandsFreeControls(
                         }
                     }, ::onEnded)
                 } else {
-                    viewModel.start(::onEnded)
+                    viewModel.startHandsFree(basicSession, null, ::onEnded)
                 }
 
                 delay(100)
@@ -332,6 +335,8 @@ fun JarvisHandsFreeControls(
 
                 if (failed) {
                     val error = viewModel.lastDictationError
+                    // Keep the simpler request for the rest of this hands-free activation.
+                    if (error is AsrServiceError.ServiceDisconnected) basicSession = true
                     val monitoring = interruption != null && !interruption.interrupted
                     when (micRecovery(error, monitoring, failedAttempts)) {
                         MicRecovery.WAIT_FOR_PLAYBACK -> {

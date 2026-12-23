@@ -109,6 +109,14 @@ class JarvisHandsFreeTest {
     }
 
     @Test
+    fun androidDisconnectRetriesBeforeShowingServiceGuidance() {
+        val disconnected = AsrServiceError.ServiceDisconnected()
+        assertEquals(MicRecovery.RESTART, micRecovery(disconnected, false, 0))
+        assertEquals(MicRecovery.STOP, micRecovery(disconnected, false, 2))
+        assertTrue(micErrorMessage(disconnected).contains("Google"))
+    }
+
+    @Test
     fun configurationErrorsGiveGuidanceWithoutRetries() {
         for (error in listOf(AsrServiceError.AudioPermissionDenied(), SecurityException(),
             AsrServiceError.ModelNotDownloaded(), AsrServiceError.HardwareNotSupported())) {
