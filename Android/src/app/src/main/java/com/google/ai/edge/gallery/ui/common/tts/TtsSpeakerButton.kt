@@ -58,6 +58,7 @@ fun TtsChatEffects(
   lastAgentMessageId: String?,
   lastAgentMessageContent: String?,
   capabilityName: String = "llm_chat",
+  chat: com.google.ai.edge.gallery.ui.llmchat.LlmChatViewModelBase? = null,
 ) {
   val ttsSettings by modelManagerViewModel.ttsSettingsUiState.collectAsStateWithLifecycle()
   val activeMessageId by controller.activeMessageId.collectAsStateWithLifecycle()
@@ -67,6 +68,21 @@ fun TtsChatEffects(
   LaunchedEffect(isResettingSession, selectedModelName) {
     controller.stop()
     streamingMessageId = null
+  }
+
+  if (chat != null) {
+    val latestAutoPlay by androidx.compose.runtime.rememberUpdatedState(autoPlayTts)
+    LaunchedEffect(chat, controller, selectedModelName, isResettingSession) {
+      if (isResettingSession) return@LaunchedEffect
+      chat.repliesForSpeech.collect { reply ->
+        if (controller.isAvailable &&
+          reply.shouldSpeak(selectedModelName, latestAutoPlay, controller.activeMessageId.value)
+        ) {
+          controller.streamAutoPlay(reply.id, reply.text, isDone = true, capabilityName = capabilityName)
+        }
+      }
+    }
+    return
   }
 
   LaunchedEffect(

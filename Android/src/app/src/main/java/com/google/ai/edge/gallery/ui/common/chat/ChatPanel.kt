@@ -401,6 +401,9 @@ fun ChatPanel(
             isStreaming = uiState.inProgress,
             lastAgentMessageId = lastAgentMessage?.id,
             lastAgentMessageContent = lastAgentMessage?.content,
+            chat = if (isJarvisChat) {
+                viewModel as? com.google.ai.edge.gallery.ui.llmchat.LlmChatViewModelBase
+            } else null,
             capabilityName = task.id,
         )
     }

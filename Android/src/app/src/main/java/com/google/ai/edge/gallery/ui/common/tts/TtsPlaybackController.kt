@@ -813,7 +813,7 @@ internal constructor(
       return
     }
     if (_activeMessageId.value != null && _activeMessageId.value != messageId) {
-      if (!isAutoPlaySession) {
+      if (!isAutoPlaySession && _playbackState.value != TtsPlaybackState.ENDED) {
         dismissedMessageIds.add(messageId)
         return
       }
