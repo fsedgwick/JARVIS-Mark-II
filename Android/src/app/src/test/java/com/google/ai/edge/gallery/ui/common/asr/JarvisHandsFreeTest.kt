@@ -170,4 +170,14 @@ class JarvisHandsFreeTest {
         assertEquals("what is the time?", resolveJarvisQuestion("Hey Jarvis, what is the time?", false).question)
         assertFalse(resolveJarvisQuestion("We said hey Jarvis earlier", false).activated)
     }
+
+    @Test
+    fun backgroundVoiceNeedsConsentAndAReadyVisibleChat() {
+        assertEquals(WakeSetup.ASK, wakeSetup(null, true, true, true))
+        assertEquals(WakeSetup.NONE, wakeSetup(false, true, true, true))
+        assertEquals(WakeSetup.ASK, wakeSetup(true, true, true, false))
+        assertEquals(WakeSetup.NONE, wakeSetup(true, false, true, true))
+        assertEquals(WakeSetup.NONE, wakeSetup(true, true, false, true))
+        assertEquals(WakeSetup.START, wakeSetup(true, true, true, true))
+    }
 }

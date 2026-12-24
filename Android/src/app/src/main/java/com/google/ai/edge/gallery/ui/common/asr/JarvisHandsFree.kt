@@ -112,6 +112,7 @@ fun JarvisHandsFreeControls(
     ttsController: TtsPlaybackController?,
     assistantBusy: () -> Boolean,
     stopResponse: () -> Unit,
+    enableSpeech: () -> Unit,
     onQuestion: (String) -> Unit
 ): Boolean {
 
@@ -460,7 +461,7 @@ fun JarvisHandsFreeControls(
                 onClick = {
                     if (enabled) {
                         enabled = false
-                        JarvisWakeService.stop()
+                        context.disableBackgroundVoice()
                         viewModel.cancel()
                         status = ""
                     } else {
@@ -488,20 +489,20 @@ fun JarvisHandsFreeControls(
             }
         }
 
-        if (enabled) {
-            BackgroundVoiceControl {
-                if (enabled) {
-                    JarvisWakeService.start(context.applicationContext) {
-                        enabled = false
-                        viewModel.cancel()
-                        latestStop()
-                        ttsController?.stop()
-                        if (!status.startsWith("MICROPHONE ERROR")) {
-                            status = "Background voice stopped. Check microphone and notification access if unexpected."
-                        }
-                    }
+        BackgroundVoiceControl(ready = !assistantBusy(), enableSpeech = enableSpeech) {
+            enabled = true
+            status = "SAY HEY JARVIS"
+            JarvisWakeService.start(context.applicationContext) {
+                enabled = false
+                viewModel.cancel()
+                latestStop()
+                ttsController?.stop()
+                if (!status.startsWith("MICROPHONE ERROR")) {
+                    status = "Background voice stopped. Check microphone and notification access if unexpected."
                 }
             }
+        }
+        if (enabled) {
             Text(
                 when {
                     voiceBusy && recognitionState.isDictating -> "SAY “JARVIS STOP” TO INTERRUPT"
