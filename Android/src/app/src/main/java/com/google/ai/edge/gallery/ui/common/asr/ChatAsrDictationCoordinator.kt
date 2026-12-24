@@ -40,7 +40,7 @@ fun mergeDictationTranscript(curMessage: String, transcript: String): String =
 fun rememberChatAsrDictationViewModel(context: Context): ChatAsrDictationViewModel? =
   if (hasHiltComponentManager(context)) {
     hiltViewModel<ChatAsrDictationViewModel>().also { viewModel ->
-      OnAppBackgroundedEffect { viewModel.cancel() }
+      OnAppBackgroundedEffect { if (!JarvisWakeService.running) viewModel.cancel() }
     }
   } else {
     null

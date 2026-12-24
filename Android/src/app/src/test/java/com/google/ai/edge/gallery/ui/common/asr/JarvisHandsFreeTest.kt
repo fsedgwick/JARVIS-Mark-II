@@ -154,4 +154,20 @@ class JarvisHandsFreeTest {
         assertEquals(2200L, questionPauseMs("Who won the World Cup in 1998?"))
         assertEquals(3200L, questionPauseMs(""))
     }
+
+    @Test
+    fun floatingLogoRequiresAnActiveBackgroundConversationAndPermission() {
+        for (mask in 0..15) {
+            assertEquals(mask == 15, shouldShowWakeLogo(
+                active = mask and 1 != 0, background = mask and 2 != 0,
+                listening = mask and 4 != 0, allowed = mask and 8 != 0,
+            ))
+        }
+    }
+
+    @Test
+    fun backgroundWakePhraseAcceptsTheQuestionInTheSameUtterance() {
+        assertEquals("what is the time?", resolveJarvisQuestion("Hey Jarvis, what is the time?", false).question)
+        assertFalse(resolveJarvisQuestion("We said hey Jarvis earlier", false).activated)
+    }
 }

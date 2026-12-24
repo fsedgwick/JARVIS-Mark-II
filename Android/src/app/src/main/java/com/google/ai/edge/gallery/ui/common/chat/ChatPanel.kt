@@ -676,11 +676,14 @@ fun ChatPanel(
         com.google.ai.edge.gallery.ui.common.asr.JarvisHandsFreeControls(
             viewModel = asrDictationViewModel,
             ttsController = ttsController,
-            assistantBusy =
-                uiState.inProgress ||
-                uiState.isResettingSession ||
-                uiState.preparing ||
-                modelInitStatus !is Model.InitializationStatus.Initialized,
+            stopResponse = { if (viewModel.uiState.value.inProgress) onStopButtonClicked() },
+            assistantBusy = {
+                val live = viewModel.uiState.value
+                live.inProgress ||
+                live.isResettingSession ||
+                live.preparing ||
+                selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized
+            },
             onQuestion = { question ->
                 onSendMessage(
                     selectedModel,

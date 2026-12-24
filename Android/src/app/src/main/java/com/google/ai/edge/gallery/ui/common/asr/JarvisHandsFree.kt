@@ -110,16 +110,19 @@ internal fun micErrorMessage(error: Exception?): String = when (error) {
 fun JarvisHandsFreeControls(
     viewModel: ChatAsrDictationViewModel,
     ttsController: TtsPlaybackController?,
-    assistantBusy: Boolean,
+    assistantBusy: () -> Boolean,
+    stopResponse: () -> Unit,
     onQuestion: (String) -> Unit
 ): Boolean {
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     var enabled by remember { mutableStateOf(false) }
     var listenAfterTap by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     val recognitionState by viewModel.uiState.collectAsState()
     var lastHeard by remember { mutableStateOf("") }
 
+    val latestStop by rememberUpdatedState(stopResponse)
     val latestOnQuestion by rememberUpdatedState(onQuestion)
     val latestAssistantBusy by rememberUpdatedState(assistantBusy)
 
@@ -136,8 +139,19 @@ fun JarvisHandsFreeControls(
         false
     }
 
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        JarvisWakeService.setBackground(false)
+    }
+
+    DisposableEffect(viewModel) {
+        onDispose { JarvisWakeService.stop() }
+    }
+
     OnAppBackgroundedEffect {
-        if (enabled) {
+        if (JarvisWakeService.running) {
+            JarvisWakeService.setBackground(true)
+        } else if (enabled) {
+            JarvisWakeService.stop()
             enabled = false
             viewModel.cancel()
         }
@@ -153,7 +167,7 @@ fun JarvisHandsFreeControls(
         fun isBusy(): Boolean {
             val playback = ttsController?.playbackState?.value
 
-            return latestAssistantBusy ||
+            return latestAssistantBusy() ||
                 playback == TtsPlaybackState.PLAYING ||
                 playback == TtsPlaybackState.PAUSED
         }
@@ -170,6 +184,7 @@ fun JarvisHandsFreeControls(
 
             while (isActive && enabled) {
 
+                JarvisWakeService.showListening(false)
                 if (viewModel.isDictatingOrPending) {
                     delay(250)
                     continue
@@ -293,6 +308,11 @@ fun JarvisHandsFreeControls(
                         }
 
                         previousTranscript = state.transcript
+                        if (JarvisWakeService.running) {
+                            JarvisWakeService.showListening(
+                                activated || jarvisWakeWord.containsMatchIn(state.transcript)
+                            )
+                        }
 
                         // While only the wake word has been heard so far (no question text yet),
                         // a slow ASR engine's catch-up lag can easily look like silence right after
@@ -346,6 +366,7 @@ fun JarvisHandsFreeControls(
                     viewModel.cancel()
                 }
 
+                JarvisWakeService.showListening(false)
                 ownsSession = false
 
                 if (!enabled) break
@@ -426,6 +447,7 @@ fun JarvisHandsFreeControls(
             }
 
         } finally {
+            JarvisWakeService.stop()
             if (ownsSession) {
                 viewModel.cancel()
             }
@@ -438,6 +460,7 @@ fun JarvisHandsFreeControls(
                 onClick = {
                     if (enabled) {
                         enabled = false
+                        JarvisWakeService.stop()
                         viewModel.cancel()
                         status = ""
                     } else {
@@ -466,12 +489,25 @@ fun JarvisHandsFreeControls(
         }
 
         if (enabled) {
+            BackgroundVoiceControl {
+                if (enabled) {
+                    JarvisWakeService.start(context.applicationContext) {
+                        enabled = false
+                        viewModel.cancel()
+                        latestStop()
+                        ttsController?.stop()
+                        if (!status.startsWith("MICROPHONE ERROR")) {
+                            status = "Background voice stopped. Check microphone and notification access if unexpected."
+                        }
+                    }
+                }
+            }
             Text(
                 when {
                     voiceBusy && recognitionState.isDictating -> "SAY “JARVIS STOP” TO INTERRUPT"
                     voiceBusy && status == "LISTENING AFTER REPLY" -> status
                     voiceBusy -> "JARVIS SPEAKING"
-                    assistantBusy -> "PROCESSING"
+                    assistantBusy() -> "PROCESSING"
                     else -> status
                 }
             )
