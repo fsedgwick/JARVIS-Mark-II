@@ -76,8 +76,28 @@ class JarvisWebTest {
     val evidence = JarvisWeb.lookup(query) { url ->
       if ("bing.com" in url) error("unavailable")
       assertTrue(url.endsWith("q=2026+FIFA+World+Cup+final"))
-      """{"pages":[{"title":"Final","key":"Final","excerpt":"Sample match report"}]}"""
+      """{"pages":[{"title":"2026 FIFA World Cup final","key":"Final","excerpt":"Sample match report"}]}"""
     }
     assertTrue(evidence.context.contains("Sample match report"))
+  }
+
+  @Test fun historicalWinnersAreYearSpecificAndIgnoreOtherCompetitions() {
+    assertTrue(JarvisWeb.historicalAnswer("Who won the World Cup in 1998 for FIFA mens?")!!.startsWith("France "))
+    assertTrue(JarvisWeb.historicalAnswer("Who won the 2002 World Cup?")!!.startsWith("Brazil "))
+    assertTrue(JarvisWeb.historicalAnswer("Who won the 2022 FIFA World Cup?")!!.startsWith("Argentina "))
+    for (other in listOf("1998 rugby", "1998 women's", "1998 and 2002", "2026", "1998 club")) {
+      assertNull(JarvisWeb.historicalAnswer("Who won the $other World Cup?"))
+    }
+  }
+
+  @Test fun unrelatedAndWrongYearResultsTriggerFallback() = runBlocking {
+    val result = JarvisWeb.lookup("Who won the 2026 FIFA World Cup?") {
+      if ("bing.com" in it) """<rss><channel>
+        <item><link>https://example.org/golf</link><description>Royal Melbourne Golf Club 2026</description></item>
+        <item><link>https://example.org/old</link><description>2002 FIFA World Cup final</description></item>
+      </channel></rss>"""
+      else """{"pages":[{"title":"2026 FIFA World Cup final","key":"Final","excerpt":"Match report"}]}"""
+    }
+    assertTrue(result.hits.single().url.contains("wikipedia.org"))
   }
 }

@@ -291,13 +291,17 @@ fun JarvisHandsFreeControls(
                         val hasQuestionSoFar =
                             resolveJarvisQuestion(state.transcript, activated).question.isNotBlank()
 
-                        val silenceThresholdMs = if (hasQuestionSoFar) 1600 else 3200
+                        val silenceThresholdMs = if (hasQuestionSoFar) 2200 else 3200
 
                         val silenceDetected =
                             heardSpeech && now - lastActivity >= silenceThresholdMs
 
                         val timeLimit =
-                            now - recordingStarted >= (if (interruption != null) 7000 else maxRecordingMs)
+                            now - recordingStarted >= when {
+                                hasQuestionSoFar -> 30000
+                                interruption != null -> 7000
+                                else -> maxRecordingMs
+                            }
 
                         if (silenceDetected || timeLimit) {
 
