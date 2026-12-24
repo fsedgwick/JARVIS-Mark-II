@@ -408,6 +408,22 @@ open class LlmChatViewModelBase(
           currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
           attachments.isEmpty() && files.isEmpty()
         ) JarvisWeb.query(normalizedInput) else null
+        val historical = search?.let { JarvisWeb.historicalAnswer(it) }
+        if (historical != null && isCurrentTurn() && !turnStopped.get()) {
+          removeTrailingLoadingMessage(model = model)
+          val answer = ChatMessageText(
+            content = historical + "\n\n[Reference: FIFA tournament archive](https://www.fifa.com/en/tournaments/mens/worldcup)",
+            side = ChatSide.AGENT,
+          )
+          addMessage(model = model, message = answer)
+          setPreparing(false)
+          onFirstToken(model)
+          completedReplies.emit(CompletedReply(model.name, answer.id, historical))
+          persistCurrentSession(model = model, taskId = currentTaskId)
+          if (isCurrentTurn()) setInProgress(false)
+          onDone()
+          return@launch
+        }
         val evidence = search?.let { JarvisWeb.lookup(it) }
         val jarvisContext = JarvisOnlineTools.getContext(if (search == null) normalizedInput else "")
         val request = AgentRequest(

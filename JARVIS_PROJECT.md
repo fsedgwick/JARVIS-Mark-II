@@ -157,3 +157,7 @@ JARVIS chat now sends completed assistant text directly from the active generati
 ### Web search troubleshooting
 
 Conversational requests such as “Can you tell me who invented radar?” and “Look up Mars” now trigger search. Gemma receives an explanation of app-assisted search. Web results indicate retrieved excerpts, no matching results indicates a valid empty response, and unavailable indicates both sources failed. A response without a search footer may have skipped routing. Live search is still unverified from this development environment.
+
+### Free accuracy and listening improvements
+
+No paid model or subscription. Direct offline answers for simple men's FIFA World Cup winner questions use a historical table covering 1930–2022. Other searches rank matching words and require requested years in excerpts or titles. This heuristic cannot verify claims. Follow-up listening still waits seven seconds for a question but allows up to 30 seconds total once words arrive, with 2.2 seconds of silence to finish. Check timing and live web results on the tablet.

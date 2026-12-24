@@ -59,18 +59,54 @@ internal object JarvisWeb {
     return text.takeIf { factual.containsMatchIn(it) && !privateOrLocal.containsMatchIn(subject) }
   }
 
-  private fun tournamentFinal(query: String): String? {
-    val cup = Regex("""(?i)\b(?:fifa\s+)?world cup\b""").find(query) ?: return null
-    if (!Regex("""(?i)\b(won|winner|winners|champion|champions)\b""").containsMatchIn(query)) return null
-    val year = Regex("""\b(?:19|20)\d{2}\b""").find(query)?.value ?: return null
-    if (!cup.value.startsWith("FIFA", ignoreCase = true)) return null
-    return "$year FIFA World Cup final"
+  // Men's senior tournament history through Qatar 2022. See FIFA's tournament archive.
+  private val winners = mapOf(
+    1930 to "Uruguay", 1934 to "Italy", 1938 to "Italy", 1950 to "Uruguay",
+    1954 to "West Germany", 1958 to "Brazil", 1962 to "Brazil", 1966 to "England",
+    1970 to "Brazil", 1974 to "West Germany", 1978 to "Argentina", 1982 to "Italy",
+    1986 to "Argentina", 1990 to "West Germany", 1994 to "Brazil", 1998 to "France",
+    2002 to "Brazil", 2006 to "Italy", 2010 to "Spain", 2014 to "Germany",
+    2018 to "France", 2022 to "Argentina",
+  )
+
+  private fun tournamentYear(query: String): Int? {
+    val text = query.lowercase().replace("’", "'")
+    if (!Regex("""\bworld cup\b""").containsMatchIn(text)) return null
+    if (!Regex("""\b(who won|which (team|country|nation) won|winner|champions?)\b""").containsMatchIn(text)) return null
+    // Avoid routing other competitions, individual awards or multi-part questions here.
+    val allowed = "who won which team country nation the a what was is of in for fifa men's mens men football soccer world cup winner champions champion final"
+      .split(" ").toSet()
+    if (Regex("""[\p{L}']+""").findAll(text).any { it.value !in allowed }) return null
+    return Regex("""\b(?:19|20)\d{2}\b""").findAll(text).singleOrNull()?.value?.toInt()
+  }
+
+  fun historicalAnswer(query: String): String? {
+    val year = tournamentYear(query) ?: return null
+    val winner = winners[year] ?: return null
+    return "$winner won the $year men's FIFA World Cup."
+  }
+
+  private fun tournamentFinal(query: String) = tournamentYear(query)?.let { "$it FIFA World Cup final" }
+
+  private val words = Regex("""[\p{L}\d]+""")
+  private val filler = "who what when where which how why was were did does the this that from about tell please won winner latest are for and".split(" ").toSet()
+
+  private fun relevant(query: String, hits: List<WebHit>): List<WebHit> {
+    fun tokens(text: String) = words.findAll(text.lowercase()).map { it.value }.toSet()
+    val terms = tokens(query).filter { it.length >= 3 && it !in filler }
+    val years = terms.filter { it.length == 4 && it.all(Char::isDigit) }
+    return hits.mapNotNull { hit ->
+      val content = tokens(hit.title + " " + hit.snippet)
+      val score = terms.count { it in content }
+      if (!content.containsAll(years) || score < (terms.size + 1) / 2) null else hit to score
+    }.sortedByDescending { it.second }.take(3).map { it.first }
   }
 
   suspend fun lookup(query: String, fetch: (String) -> String = ::download): WebEvidence =
     withContext(Dispatchers.IO) {
-      val encoded = URLEncoder.encode(query, "UTF-8")
-      val results = attempt { rss(fetch("https://www.bing.com/search?format=rss&q=$encoded")) }
+      val search = tournamentFinal(query) ?: query
+      val encoded = URLEncoder.encode(search, "UTF-8")
+      val results = attempt { relevant(search, rss(fetch("https://www.bing.com/search?format=rss&q=$encoded"))) }
       if (!results.isNullOrEmpty()) return@withContext WebEvidence(results)
 
       // Wikipedia matches article topics more reliably than conversational questions.
@@ -79,7 +115,7 @@ internal object JarvisWeb {
       ).trimEnd('?', '.', '!').ifBlank { query }
       val fallback = attempt {
         val key = URLEncoder.encode(topic, "UTF-8")
-        wikipedia(fetch("https://en.wikipedia.org/w/rest.php/v1/search/page?limit=3&q=$key"))
+        relevant(topic, wikipedia(fetch("https://en.wikipedia.org/w/rest.php/v1/search/page?limit=3&q=$key")))
       }
       WebEvidence(fallback.orEmpty(), unavailable = results == null && fallback == null)
     }
@@ -136,7 +172,7 @@ internal object JarvisWeb {
       val item = items.item(index) as org.w3c.dom.Element
       fun field(name: String) = item.getElementsByTagName(name).item(0)?.textContent.orEmpty().trim()
       hit(field("title"), field("description"), field("link"))
-    }.distinctBy { it.url }.take(3).toList()
+    }.distinctBy { it.url }.take(12).toList()
   }
 
   internal fun wikipedia(json: String): List<WebHit> =
