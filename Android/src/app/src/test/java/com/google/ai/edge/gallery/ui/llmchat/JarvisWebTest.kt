@@ -22,6 +22,7 @@ class JarvisWebTest {
 
   @Test fun usesHttpsResultsAndEncodesSearchTerms() = runBlocking {
     val result = JarvisWeb.lookup("A & B") { url ->
+      if ("wikipedia.org" in url) error("offline")
       assertTrue(url.endsWith("q=A+%26+B"))
       """<rss><channel>
         <item><link>javascript:bad</link><description>bad</description></item>
@@ -62,7 +63,7 @@ class JarvisWebTest {
   @Test fun wikipediaGetsATopicAndEmptySearchDiffersFromOutage() = runBlocking {
     val empty = JarvisWeb.lookup("What is the solar system?") { url ->
       if ("bing.com" in url) error("unavailable")
-      assertTrue(url.endsWith("q=solar+system"))
+      assertTrue(url.endsWith("=solar+system"))
       """{"pages":[]}"""
     }
     assertTrue(empty.footer.contains("no matching"))
@@ -75,7 +76,7 @@ class JarvisWebTest {
     val query = requireNotNull(JarvisWeb.query(question))
     val evidence = JarvisWeb.lookup(query) { url ->
       if ("bing.com" in url) error("unavailable")
-      assertTrue(url.endsWith("q=2026+FIFA+World+Cup+final"))
+      assertTrue(url.endsWith("=2026+FIFA+World+Cup+final"))
       """{"pages":[{"title":"2026 FIFA World Cup final","key":"Final","excerpt":"Sample match report"}]}"""
     }
     assertTrue(evidence.context.contains("Sample match report"))
@@ -99,5 +100,24 @@ class JarvisWebTest {
       else """{"pages":[{"title":"2026 FIFA World Cup final","key":"Final","excerpt":"Match report"}]}"""
     }
     assertTrue(result.hits.single().url.contains("wikipedia.org"))
+  }
+
+  @Test fun comparesWebResultsWithArticleText() = runBlocking {
+    val evidence = JarvisWeb.lookup("Explain Mars") {
+      if ("bing.com" in it) """<rss><channel><item><title>Mars</title><description>Planet Mars</description><link>https://example.org/mars</link></item></channel></rss>"""
+      else """{"query":{"pages":[{"title":"Mars","extract":"Mars has two moons."}]}}"""
+    }
+    assertEquals(2, evidence.hits.size)
+    assertTrue(evidence.context.contains("two moons"))
+    assertTrue(evidence.context.contains("example.org"))
+  }
+
+  @Test fun followUpYearAppliesOnlyToPreviousTournamentQuestions() {
+    val previous = "Who won the 1998 FIFA World Cup?"
+    for (text in listOf("What about 2002?", "I meant 2002", "And 2002")) {
+      val query = requireNotNull(JarvisWeb.query(text, previous))
+      assertTrue(JarvisWeb.historicalAnswer(query)!!.startsWith("Brazil "))
+    }
+    assertNull(JarvisWeb.query("And 2002", "My password is private"))
   }
 }

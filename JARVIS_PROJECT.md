@@ -161,3 +161,7 @@ Conversational requests such as “Can you tell me who invented radar?” and �
 ### Free accuracy and listening improvements
 
 No paid model or subscription. Direct offline answers for simple men's FIFA World Cup winner questions use a historical table covering 1930–2022. Other searches rank matching words and require requested years in excerpts or titles. This heuristic cannot verify claims. Follow-up listening still waits seven seconds for a question but allows up to 30 seconds total once words arrive, with 2.2 seconds of silence to finish. Check timing and live web results on the tablet.
+
+### Search context and pauses
+
+Eligible queries now go to Bing and English Wikipedia in parallel. Include up to three results, preferring different domains and using article introductions where available. Only the current query is sent, with short year corrections resolved locally after a recognised World Cup question. Search results remain unverified leads. Hands-free waits 4.2 seconds on likely incomplete phrases and 2.2 seconds otherwise. Check recognition, latency and source quality on the tablet.
