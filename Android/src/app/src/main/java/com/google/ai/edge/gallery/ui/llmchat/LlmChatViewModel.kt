@@ -407,7 +407,11 @@ open class LlmChatViewModelBase(
         val search = if (
           currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
           attachments.isEmpty() && files.isEmpty()
-        ) JarvisWeb.query(normalizedInput) else null
+        ) {
+          val prior = uiState.value.messagesByModel[model.name].orEmpty().asReversed()
+            .filterIsInstance<ChatMessageText>().filter { it.side == ChatSide.USER }.getOrNull(1)
+          JarvisWeb.query(normalizedInput, prior?.content)
+        } else null
         val historical = search?.let { JarvisWeb.historicalAnswer(it) }
         if (historical != null && isCurrentTurn() && !turnStopped.get()) {
           removeTrailingLoadingMessage(model = model)

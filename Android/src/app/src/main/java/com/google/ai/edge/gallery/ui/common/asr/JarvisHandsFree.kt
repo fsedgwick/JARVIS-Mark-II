@@ -38,6 +38,16 @@ internal fun resolveJarvisQuestion(transcript: String, activated: Boolean): Jarv
     }
 }
 
+private val unfinished = Regex(
+    """(?i)\b(the|a|an|of|for|in|and|or|between|with|versus|about|called|named|from|to|who won|can you|could you)[,.… ]*$"""
+)
+
+internal fun questionPauseMs(question: String): Long = when {
+    question.isBlank() -> 3200L
+    unfinished.containsMatchIn(question) -> 4200L
+    else -> 2200L
+}
+
 private val stopPhrase = Regex(
     """\bjarvis[\s,.!?—:;-]+stop\b[\s,.!?—:;-]*""",
     RegexOption.IGNORE_CASE
@@ -288,17 +298,15 @@ fun JarvisHandsFreeControls(
                         // a slow ASR engine's catch-up lag can easily look like silence right after
                         // "Hey Jarvis" and cut the recording off before the question is captured.
                         // Give that case a longer grace period than a genuine end-of-question pause.
-                        val hasQuestionSoFar =
-                            resolveJarvisQuestion(state.transcript, activated).question.isNotBlank()
-
-                        val silenceThresholdMs = if (hasQuestionSoFar) 2200 else 3200
+                        val questionSoFar = resolveJarvisQuestion(state.transcript, activated).question
+                        val silenceThresholdMs = questionPauseMs(questionSoFar)
 
                         val silenceDetected =
                             heardSpeech && now - lastActivity >= silenceThresholdMs
 
                         val timeLimit =
                             now - recordingStarted >= when {
-                                hasQuestionSoFar -> 30000
+                                questionSoFar.isNotBlank() -> 30000
                                 interruption != null -> 7000
                                 else -> maxRecordingMs
                             }

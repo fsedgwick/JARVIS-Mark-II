@@ -146,4 +146,12 @@ class JarvisHandsFreeTest {
         assertFalse(listening.showInterimResults)
         assertTrue(listening.basicMicrophoneSession)
     }
+
+    @Test
+    fun waitsLongerWhenTheSpeakerPausesMidQuestion() {
+        assertEquals(4200L, questionPauseMs("Who won the"))
+        assertEquals(4200L, questionPauseMs("What is the difference between..."))
+        assertEquals(2200L, questionPauseMs("Who won the World Cup in 1998?"))
+        assertEquals(3200L, questionPauseMs(""))
+    }
 }
