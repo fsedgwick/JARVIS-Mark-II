@@ -49,4 +49,35 @@ class JarvisWebTest {
     assertTrue(result.context.contains("could not verify"))
     assertTrue(result.footer.contains("unavailable"))
   }
+
+  @Test fun conversationalRequestsReachSearchWithoutSendingPrivateQuestions() {
+    assertEquals("who invented radar?", JarvisWeb.query("Can you tell me who invented radar?"))
+    assertEquals("Mars", JarvisWeb.query("Jarvis, could you look up Mars"))
+    assertEquals("NASA", JarvisWeb.query("Please search for NASA"))
+    assertNull(JarvisWeb.query("Can you tell me what my password is?"))
+    assertNull(JarvisWeb.query("Look up my contacts"))
+    assertNull(JarvisWeb.query("Can you access the internet?"))
+  }
+
+  @Test fun wikipediaGetsATopicAndEmptySearchDiffersFromOutage() = runBlocking {
+    val empty = JarvisWeb.lookup("What is the solar system?") { url ->
+      if ("bing.com" in url) error("unavailable")
+      assertTrue(url.endsWith("q=solar+system"))
+      """{"pages":[]}"""
+    }
+    assertTrue(empty.footer.contains("no matching"))
+    val outage = JarvisWeb.lookup("Mars") { error("offline") }
+    assertTrue(outage.unavailable)
+  }
+
+  @Test fun worldCupWinnerQuestionReachesTheFinalWhenBingFails() = runBlocking {
+    val question = "What the winner of the FIFA World Cup was in 2026?"
+    val query = requireNotNull(JarvisWeb.query(question))
+    val evidence = JarvisWeb.lookup(query) { url ->
+      if ("bing.com" in url) error("unavailable")
+      assertTrue(url.endsWith("q=2026+FIFA+World+Cup+final"))
+      """{"pages":[{"title":"Final","key":"Final","excerpt":"Sample match report"}]}"""
+    }
+    assertTrue(evidence.context.contains("Sample match report"))
+  }
 }
