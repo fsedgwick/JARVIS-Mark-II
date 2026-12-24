@@ -59,6 +59,14 @@ internal object JarvisWeb {
     return text.takeIf { factual.containsMatchIn(it) && !privateOrLocal.containsMatchIn(subject) }
   }
 
+  private fun tournamentFinal(query: String): String? {
+    val cup = Regex("""(?i)\b(?:fifa\s+)?world cup\b""").find(query) ?: return null
+    if (!Regex("""(?i)\b(won|winner|winners|champion|champions)\b""").containsMatchIn(query)) return null
+    val year = Regex("""\b(?:19|20)\d{2}\b""").find(query)?.value ?: return null
+    if (!cup.value.startsWith("FIFA", ignoreCase = true)) return null
+    return "$year FIFA World Cup final"
+  }
+
   suspend fun lookup(query: String, fetch: (String) -> String = ::download): WebEvidence =
     withContext(Dispatchers.IO) {
       val encoded = URLEncoder.encode(query, "UTF-8")
@@ -66,7 +74,7 @@ internal object JarvisWeb {
       if (!results.isNullOrEmpty()) return@withContext WebEvidence(results)
 
       // Wikipedia matches article topics more reliably than conversational questions.
-      val topic = query.replaceFirst(
+      val topic = tournamentFinal(query) ?: query.replaceFirst(
         Regex("""(?i)^(?:(?:who|what|where) (?:is|was|are|were) |tell me about )(?:(?:a|an|the) )?"""), ""
       ).trimEnd('?', '.', '!').ifBlank { query }
       val fallback = attempt {

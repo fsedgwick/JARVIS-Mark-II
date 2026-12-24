@@ -69,4 +69,15 @@ class JarvisWebTest {
     val outage = JarvisWeb.lookup("Mars") { error("offline") }
     assertTrue(outage.unavailable)
   }
+
+  @Test fun worldCupWinnerQuestionReachesTheFinalWhenBingFails() = runBlocking {
+    val question = "What the winner of the FIFA World Cup was in 2026?"
+    val query = requireNotNull(JarvisWeb.query(question))
+    val evidence = JarvisWeb.lookup(query) { url ->
+      if ("bing.com" in url) error("unavailable")
+      assertTrue(url.endsWith("q=2026+FIFA+World+Cup+final"))
+      """{"pages":[{"title":"Final","key":"Final","excerpt":"Sample match report"}]}"""
+    }
+    assertTrue(evidence.context.contains("Sample match report"))
+  }
 }
