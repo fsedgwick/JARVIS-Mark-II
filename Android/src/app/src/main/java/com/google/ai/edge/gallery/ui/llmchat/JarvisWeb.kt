@@ -50,13 +50,26 @@ internal object JarvisWeb {
 
   private val followUpYear = Regex("""(?i)^(?:and |what about |how about |no,? |i meant |i said )?(?:in )?((?:19|20)\d{2})[?.!]*$""")
 
+  private val units = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+  private val tens = listOf("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+  private val spokenYear = Regex(
+    """(?i)\b(nineteen|twenty)[ -]+(${tens.joinToString("|")})(?:[ -]+(${units.joinToString("|")}))?\b"""
+  )
+
+  private fun normalizeYear(text: String) = spokenYear.replace(text) {
+    val century = if (it.groupValues[1].equals("nineteen", true)) 1900 else 2000
+    val decade = 10 * (2 + tens.indexOf(it.groupValues[2].lowercase()))
+    val unit = units.indexOf(it.groupValues[3].lowercase()).coerceAtLeast(0)
+    (century + decade + unit).toString()
+  }
+
   fun query(input: String, previous: String? = null): String? {
-    if (previous != null && tournamentYear(previous) != null) {
-      followUpYear.matchEntire(input.trim())?.let {
+    if (previous != null && tournamentYear(normalizeYear(previous)) != null) {
+      followUpYear.matchEntire(normalizeYear(input.trim()))?.let {
         return "Who won the ${it.groupValues[1]} FIFA World Cup?"
       }
     }
-    val text = input.trim().replaceFirst(preamble, "").trim()
+    val text = normalizeYear(input.trim().replaceFirst(preamble, "").trim())
     if (text.length !in 3..240 || text.any { it.isISOControl() }) return null
     command.matchEntire(text)?.let {
       val topic = it.groupValues[1].trim()
@@ -79,10 +92,13 @@ internal object JarvisWeb {
 
   private fun tournamentYear(query: String): Int? {
     val text = query.lowercase().replace("’", "'")
+      .replace(Regex("""\bwho one\b"""), "who won")
+      .replace(Regex("""\bworldcup\b"""), "world cup")
+      .replace(Regex("""\b(19|20) (\d{2})\b"""), "$1$2")
     if (!Regex("""\bworld cup\b""").containsMatchIn(text)) return null
     if (!Regex("""\b(who won|which (team|country|nation) won|winner|champions?)\b""").containsMatchIn(text)) return null
     // Avoid routing other competitions, individual awards or multi-part questions here.
-    val allowed = "who won which team country nation the a what was is of in for fifa men's mens men football soccer world cup winner champions champion final"
+    val allowed = "who won which team country nation the a what was is of in for fifa men's mens men football soccer world cup winner champions champion final please"
       .split(" ").toSet()
     if (Regex("""[\p{L}']+""").findAll(text).any { it.value !in allowed }) return null
     return Regex("""\b(?:19|20)\d{2}\b""").findAll(text).singleOrNull()?.value?.toInt()

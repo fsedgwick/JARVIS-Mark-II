@@ -120,4 +120,17 @@ class JarvisWebTest {
     }
     assertNull(JarvisWeb.query("And 2002", "My password is private"))
   }
+
+  @Test fun spokenWorldCupQuestionsKeepTheRequestedYear() {
+    for (question in listOf(
+      "Who won 1998 world cup fifa mens",
+      "Who won nineteen ninety-eight World Cup FIFA men's?",
+      "Who one 19 98 worldcup FIFA mens please",
+    )) {
+      val query = requireNotNull(JarvisWeb.query(question))
+      assertEquals("France won the 1998 men's FIFA World Cup.", JarvisWeb.historicalAnswer(query))
+    }
+    val correction = JarvisWeb.query("I meant nineteen ninety eight", "Who won the 1982 World Cup?")
+    assertTrue(JarvisWeb.historicalAnswer(requireNotNull(correction))!!.startsWith("France "))
+  }
 }
