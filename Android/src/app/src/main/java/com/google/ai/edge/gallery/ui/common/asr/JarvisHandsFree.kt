@@ -38,15 +38,15 @@ internal fun resolveJarvisQuestion(transcript: String, activated: Boolean): Jarv
     }
 }
 
-private val unfinished = Regex(
-    """(?i)\b(the|a|an|of|for|in|and|or|between|with|versus|about|called|named|from|to|who won|can you|could you)[,.… ]*$"""
-)
-
-internal fun questionPauseMs(question: String): Long = when {
-    question.isBlank() -> 3200L
-    unfinished.containsMatchIn(question) -> 4200L
-    else -> 2200L
-}
+// Only idle sessions expire. Once speech starts, use the most recent activity
+// regardless of elapsed recording time or how complete the sentence sounds.
+internal fun shouldFinishListen(
+    heardSpeech: Boolean,
+    silenceMs: Long,
+    elapsedMs: Long,
+    followUp: Boolean
+): Boolean = if (heardSpeech) silenceMs >= 1500L
+    else elapsedMs >= (if (followUp) 7000L else 20000L)
 
 private val stopPhrase = Regex(
     """\bjarvis[\s,.!?—:;-]+stop\b[\s,.!?—:;-]*""",
@@ -229,13 +229,6 @@ fun JarvisHandsFreeControls(
                     "SAY HEY JARVIS"
                 }
 
-                // Already mid-conversation (the wake word isn't required for this utterance): give
-                // up on a follow-up question sooner than a fresh "Say Hey Jarvis" listen, so staying
-                // quiet after JARVIS answers drops back to requiring the wake word within a few
-                // seconds instead of sitting in "listening" for the full question time limit.
-                val isFollowUpListen = activated
-                val maxRecordingMs = if (isFollowUpListen) 7000 else 20000
-
                 var result: String? = null
                 var failed = false
                 var heardSpeech = false
@@ -315,25 +308,13 @@ fun JarvisHandsFreeControls(
                             )
                         }
 
-                        // While only the wake word has been heard so far (no question text yet),
-                        // a slow ASR engine's catch-up lag can easily look like silence right after
-                        // "Hey Jarvis" and cut the recording off before the question is captured.
-                        // Give that case a longer grace period than a genuine end-of-question pause.
-                        val questionSoFar = resolveJarvisQuestion(state.transcript, activated).question
-                        val silenceThresholdMs = questionPauseMs(questionSoFar)
-
-                        val silenceDetected =
-                            heardSpeech && now - lastActivity >= silenceThresholdMs
-
-                        val timeLimit =
-                            now - recordingStarted >= when {
-                                questionSoFar.isNotBlank() -> 30000
-                                interruption != null -> 7000
-                                else -> maxRecordingMs
-                            }
-
-                        if (silenceDetected || timeLimit) {
-
+                        if (shouldFinishListen(
+                                heardSpeech = heardSpeech,
+                                silenceMs = now - lastActivity,
+                                elapsedMs = now - recordingStarted,
+                                followUp = activated
+                            )
+                        ) {
                             viewModel.finishAndSend { transcript ->
                                 result = transcript
                             }

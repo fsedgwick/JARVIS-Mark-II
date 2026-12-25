@@ -148,11 +148,22 @@ class JarvisHandsFreeTest {
     }
 
     @Test
-    fun waitsLongerWhenTheSpeakerPausesMidQuestion() {
-        assertEquals(4200L, questionPauseMs("Who won the"))
-        assertEquals(4200L, questionPauseMs("What is the difference between..."))
-        assertEquals(2200L, questionPauseMs("Who won the World Cup in 1998?"))
-        assertEquals(3200L, questionPauseMs(""))
+    fun firstQuestionsAndFollowUpsOnlyFinishAfter1500msOfSilence() {
+        for (followUp in listOf(false, true)) {
+            for (elapsed in listOf(2000L, 30000L, 600000L, 7200000L)) {
+                assertFalse(shouldFinishListen(true, 0, elapsed, followUp))
+                assertFalse(shouldFinishListen(true, 1499, elapsed, followUp))
+                assertTrue(shouldFinishListen(true, 1500, elapsed, followUp))
+            }
+        }
+    }
+
+    @Test
+    fun idleWindowsDoNotCutOffSpeechOrSubmitAnEmptyWakePhrase() {
+        assertFalse(shouldFinishListen(false, 1500, 1500, true))
+        assertTrue(shouldFinishListen(false, 7000, 7000, true))
+        assertTrue(shouldFinishListen(false, 20000, 20000, false))
+        assertEquals(JarvisHeardQuestion(true, ""), resolveJarvisQuestion("Hey Jarvis", false))
     }
 
     @Test
