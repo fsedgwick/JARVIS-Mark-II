@@ -57,7 +57,11 @@ fun rememberChatTtsController(context: Context): TtsPlaybackController? =
   if (hasHiltComponentManager(context)) {
     hiltViewModel<TtsPlaybackViewModel>().controller.also { controller ->
       LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.onReadAloudScreenResumed() }
-      OnAppBackgroundedEffect { controller.onAppBackgrounded() }
+      OnAppBackgroundedEffect {
+        if (!com.google.ai.edge.gallery.ui.common.asr.JarvisWakeService.running) {
+          controller.onAppBackgrounded()
+        }
+      }
     }
   } else {
     null

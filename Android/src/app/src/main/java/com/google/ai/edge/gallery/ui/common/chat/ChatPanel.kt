@@ -128,6 +128,7 @@ import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackController
 import com.google.ai.edge.gallery.ui.common.tts.TtsSpeakerButton
 import com.google.ai.edge.gallery.ui.common.tts.rememberChatTtsScrollState
 import com.google.ai.edge.gallery.ui.modelmanager.ModelManagerViewModel
+import com.google.ai.edge.gallery.ui.modelmanager.setAutoPlayTts
 import com.google.ai.edge.gallery.ui.modelmanager.isTaskEligibleForAudioConfigOnboarding
 import com.google.ai.edge.gallery.ui.modelmanager.refreshAudioConfigOnboardingState
 import com.google.ai.edge.gallery.ui.theme.customColors
@@ -676,11 +677,15 @@ fun ChatPanel(
         com.google.ai.edge.gallery.ui.common.asr.JarvisHandsFreeControls(
             viewModel = asrDictationViewModel,
             ttsController = ttsController,
-            assistantBusy =
-                uiState.inProgress ||
-                uiState.isResettingSession ||
-                uiState.preparing ||
-                modelInitStatus !is Model.InitializationStatus.Initialized,
+            enableSpeech = { modelManagerViewModel.setAutoPlayTts(true) },
+            stopResponse = { if (viewModel.uiState.value.inProgress) onStopButtonClicked() },
+            assistantBusy = {
+                val live = viewModel.uiState.value
+                live.inProgress ||
+                live.isResettingSession ||
+                live.preparing ||
+                selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized
+            },
             onQuestion = { question ->
                 onSendMessage(
                     selectedModel,

@@ -38,15 +38,15 @@ internal fun resolveJarvisQuestion(transcript: String, activated: Boolean): Jarv
     }
 }
 
-private val unfinished = Regex(
-    """(?i)\b(the|a|an|of|for|in|and|or|between|with|versus|about|called|named|from|to|who won|can you|could you)[,.… ]*$"""
-)
-
-internal fun questionPauseMs(question: String): Long = when {
-    question.isBlank() -> 3200L
-    unfinished.containsMatchIn(question) -> 4200L
-    else -> 2200L
-}
+// Only idle sessions expire. Once speech starts, use the most recent activity
+// regardless of elapsed recording time or how complete the sentence sounds.
+internal fun shouldFinishListen(
+    heardSpeech: Boolean,
+    silenceMs: Long,
+    elapsedMs: Long,
+    followUp: Boolean
+): Boolean = if (heardSpeech) silenceMs >= 1500L
+    else elapsedMs >= (if (followUp) 7000L else 20000L)
 
 private val stopPhrase = Regex(
     """\bjarvis[\s,.!?—:;-]+stop\b[\s,.!?—:;-]*""",
@@ -110,16 +110,20 @@ internal fun micErrorMessage(error: Exception?): String = when (error) {
 fun JarvisHandsFreeControls(
     viewModel: ChatAsrDictationViewModel,
     ttsController: TtsPlaybackController?,
-    assistantBusy: Boolean,
+    assistantBusy: () -> Boolean,
+    stopResponse: () -> Unit,
+    enableSpeech: () -> Unit,
     onQuestion: (String) -> Unit
 ): Boolean {
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     var enabled by remember { mutableStateOf(false) }
     var listenAfterTap by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     val recognitionState by viewModel.uiState.collectAsState()
     var lastHeard by remember { mutableStateOf("") }
 
+    val latestStop by rememberUpdatedState(stopResponse)
     val latestOnQuestion by rememberUpdatedState(onQuestion)
     val latestAssistantBusy by rememberUpdatedState(assistantBusy)
 
@@ -136,8 +140,19 @@ fun JarvisHandsFreeControls(
         false
     }
 
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        JarvisWakeService.setBackground(false)
+    }
+
+    DisposableEffect(viewModel) {
+        onDispose { JarvisWakeService.stop() }
+    }
+
     OnAppBackgroundedEffect {
-        if (enabled) {
+        if (JarvisWakeService.running) {
+            JarvisWakeService.setBackground(true)
+        } else if (enabled) {
+            JarvisWakeService.stop()
             enabled = false
             viewModel.cancel()
         }
@@ -153,7 +168,7 @@ fun JarvisHandsFreeControls(
         fun isBusy(): Boolean {
             val playback = ttsController?.playbackState?.value
 
-            return latestAssistantBusy ||
+            return latestAssistantBusy() ||
                 playback == TtsPlaybackState.PLAYING ||
                 playback == TtsPlaybackState.PAUSED
         }
@@ -170,6 +185,7 @@ fun JarvisHandsFreeControls(
 
             while (isActive && enabled) {
 
+                JarvisWakeService.showListening(false)
                 if (viewModel.isDictatingOrPending) {
                     delay(250)
                     continue
@@ -212,13 +228,6 @@ fun JarvisHandsFreeControls(
                 } else {
                     "SAY HEY JARVIS"
                 }
-
-                // Already mid-conversation (the wake word isn't required for this utterance): give
-                // up on a follow-up question sooner than a fresh "Say Hey Jarvis" listen, so staying
-                // quiet after JARVIS answers drops back to requiring the wake word within a few
-                // seconds instead of sitting in "listening" for the full question time limit.
-                val isFollowUpListen = activated
-                val maxRecordingMs = if (isFollowUpListen) 7000 else 20000
 
                 var result: String? = null
                 var failed = false
@@ -293,26 +302,19 @@ fun JarvisHandsFreeControls(
                         }
 
                         previousTranscript = state.transcript
+                        if (JarvisWakeService.running) {
+                            JarvisWakeService.showListening(
+                                activated || jarvisWakeWord.containsMatchIn(state.transcript)
+                            )
+                        }
 
-                        // While only the wake word has been heard so far (no question text yet),
-                        // a slow ASR engine's catch-up lag can easily look like silence right after
-                        // "Hey Jarvis" and cut the recording off before the question is captured.
-                        // Give that case a longer grace period than a genuine end-of-question pause.
-                        val questionSoFar = resolveJarvisQuestion(state.transcript, activated).question
-                        val silenceThresholdMs = questionPauseMs(questionSoFar)
-
-                        val silenceDetected =
-                            heardSpeech && now - lastActivity >= silenceThresholdMs
-
-                        val timeLimit =
-                            now - recordingStarted >= when {
-                                questionSoFar.isNotBlank() -> 30000
-                                interruption != null -> 7000
-                                else -> maxRecordingMs
-                            }
-
-                        if (silenceDetected || timeLimit) {
-
+                        if (shouldFinishListen(
+                                heardSpeech = heardSpeech,
+                                silenceMs = now - lastActivity,
+                                elapsedMs = now - recordingStarted,
+                                followUp = activated
+                            )
+                        ) {
                             viewModel.finishAndSend { transcript ->
                                 result = transcript
                             }
@@ -346,6 +348,7 @@ fun JarvisHandsFreeControls(
                     viewModel.cancel()
                 }
 
+                JarvisWakeService.showListening(false)
                 ownsSession = false
 
                 if (!enabled) break
@@ -426,6 +429,7 @@ fun JarvisHandsFreeControls(
             }
 
         } finally {
+            JarvisWakeService.stop()
             if (ownsSession) {
                 viewModel.cancel()
             }
@@ -438,6 +442,7 @@ fun JarvisHandsFreeControls(
                 onClick = {
                     if (enabled) {
                         enabled = false
+                        context.disableBackgroundVoice()
                         viewModel.cancel()
                         status = ""
                     } else {
@@ -465,13 +470,26 @@ fun JarvisHandsFreeControls(
             }
         }
 
+        BackgroundVoiceControl(ready = !assistantBusy(), enableSpeech = enableSpeech) {
+            enabled = true
+            status = "SAY HEY JARVIS"
+            JarvisWakeService.start(context.applicationContext) {
+                enabled = false
+                viewModel.cancel()
+                latestStop()
+                ttsController?.stop()
+                if (!status.startsWith("MICROPHONE ERROR")) {
+                    status = "Background voice stopped. Check microphone and notification access if unexpected."
+                }
+            }
+        }
         if (enabled) {
             Text(
                 when {
                     voiceBusy && recognitionState.isDictating -> "SAY “JARVIS STOP” TO INTERRUPT"
                     voiceBusy && status == "LISTENING AFTER REPLY" -> status
                     voiceBusy -> "JARVIS SPEAKING"
-                    assistantBusy -> "PROCESSING"
+                    assistantBusy() -> "PROCESSING"
                     else -> status
                 }
             )

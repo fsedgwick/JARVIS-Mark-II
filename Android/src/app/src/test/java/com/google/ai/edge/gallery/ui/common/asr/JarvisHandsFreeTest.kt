@@ -148,10 +148,47 @@ class JarvisHandsFreeTest {
     }
 
     @Test
-    fun waitsLongerWhenTheSpeakerPausesMidQuestion() {
-        assertEquals(4200L, questionPauseMs("Who won the"))
-        assertEquals(4200L, questionPauseMs("What is the difference between..."))
-        assertEquals(2200L, questionPauseMs("Who won the World Cup in 1998?"))
-        assertEquals(3200L, questionPauseMs(""))
+    fun firstQuestionsAndFollowUpsOnlyFinishAfter1500msOfSilence() {
+        for (followUp in listOf(false, true)) {
+            for (elapsed in listOf(2000L, 30000L, 600000L, 7200000L)) {
+                assertFalse(shouldFinishListen(true, 0, elapsed, followUp))
+                assertFalse(shouldFinishListen(true, 1499, elapsed, followUp))
+                assertTrue(shouldFinishListen(true, 1500, elapsed, followUp))
+            }
+        }
+    }
+
+    @Test
+    fun idleWindowsDoNotCutOffSpeechOrSubmitAnEmptyWakePhrase() {
+        assertFalse(shouldFinishListen(false, 1500, 1500, true))
+        assertTrue(shouldFinishListen(false, 7000, 7000, true))
+        assertTrue(shouldFinishListen(false, 20000, 20000, false))
+        assertEquals(JarvisHeardQuestion(true, ""), resolveJarvisQuestion("Hey Jarvis", false))
+    }
+
+    @Test
+    fun floatingLogoRequiresAnActiveBackgroundConversationAndPermission() {
+        for (mask in 0..15) {
+            assertEquals(mask == 15, shouldShowWakeLogo(
+                active = mask and 1 != 0, background = mask and 2 != 0,
+                listening = mask and 4 != 0, allowed = mask and 8 != 0,
+            ))
+        }
+    }
+
+    @Test
+    fun backgroundWakePhraseAcceptsTheQuestionInTheSameUtterance() {
+        assertEquals("what is the time?", resolveJarvisQuestion("Hey Jarvis, what is the time?", false).question)
+        assertFalse(resolveJarvisQuestion("We said hey Jarvis earlier", false).activated)
+    }
+
+    @Test
+    fun backgroundVoiceNeedsConsentAndAReadyVisibleChat() {
+        assertEquals(WakeSetup.ASK, wakeSetup(null, true, true, true))
+        assertEquals(WakeSetup.NONE, wakeSetup(false, true, true, true))
+        assertEquals(WakeSetup.ASK, wakeSetup(true, true, true, false))
+        assertEquals(WakeSetup.NONE, wakeSetup(true, false, true, true))
+        assertEquals(WakeSetup.NONE, wakeSetup(true, true, false, true))
+        assertEquals(WakeSetup.START, wakeSetup(true, true, true, true))
     }
 }

@@ -929,6 +929,8 @@ class SystemSpeechAsrService(
     fun appendSegment(rawSegment: String): String {
       latestPartialSegment = ""
       val segment = rawSegment.trim()
+      // Bound consecutive empty restarts, not the duration of hands-free speech.
+      if (options.handsFree && segment.isNotEmpty()) autoRestartCount = 0
       if (segment.isNotEmpty()) {
         if (finalizedSegments.isNotEmpty() && !finalizedSegments.endsWith(" ")) {
           finalizedSegments.append(' ')
@@ -1431,7 +1433,7 @@ class SystemSpeechAsrService(
     internal const val AUDIO_PIPE_CHUNK_BYTES = 640
 
     /**
-     * Maximum number of automatic recognizer segment restarts per session before finishing cleanly.
+     * Maximum segment restarts per session, or since the last recognised hands-free segment.
      */
     internal const val MAX_AUTO_RESTARTS = 20
 

@@ -167,3 +167,13 @@ No paid model or subscription. Direct offline answers for simple men's FIFA Worl
 Eligible queries now go to Bing and English Wikipedia in parallel. Include up to three results, preferring different domains and using article introductions where available. Only the current query is sent, with short year corrections resolved locally after a recognised World Cup question. Search results remain unverified leads. Hands-free waits 4.2 seconds on likely incomplete phrases and 2.2 seconds otherwise. Check recognition, latency and source quality on the tablet.
 
 The tablet reportedly responded to a 1998 question with a search command for 1982. The system prompt now avoids sample search commands. Regression cases exercise the exact reported question, spoken decades, split years and a spoken correction. A recognizer that actually transcribes a different valid year still needs user clarification.
+
+### Optional background voice
+
+After unlocking, open a fully loaded chat. The first setup offers automatic listening, enabling hands-free and auto-play on acceptance. Later ready chats automatically start the service if consent and permissions remain. Explicit Stop disables automatic start. Grant notifications and optionally Allow Floating Logo (display over other apps). Keep the chat in Recents. A non-sticky foreground service with microphone and playback types keeps the existing chat loop active while locked or using another app. The notification Stop action ends hands-free. The logo contains no transcript and appears only while listening for a question after activation. Secure screens can hide it. Screen-off use is audio only.
+
+This uses continuous recognition with a partial wake lock during opt-in sessions, which can drain battery. Anyone nearby can activate it and hear answers, including chat context. It never unlocks the device or starts on boot. Closing the task, losing the chat composition or Android killing the process ends the session. Verify on tablet with screen locked and another app open, including follow-ups, interruption, Stop during generation, and microphone release. Real-device behaviour remains unverified.
+
+### Hands-free timing update
+
+First questions and follow-ups have no app duration cap once speech starts. Request final transcription after 1.5 seconds without detected speech or transcript changes. A standalone Hey Jarvis activates listening without sending an empty question. The 7-second idle follow-up window and 20-second idle wake listener refresh still apply before speech. Hands-free system recognition resets the segment restart counter after recognised speech. Android may still end recognition and final transcription can delay sending. Test long speech on the tablet.

@@ -54,11 +54,13 @@ data class AsrRecordingOptions(
   // Use the same offline service without long-running session extras after a disconnect.
   val basicMicrophoneSession: Boolean = false,
   val playbackMonitor: Boolean = false,
+  val handsFree: Boolean = false,
 ) {
   // The ordinary recognizer microphone can take audio focus away from TTS.
   internal fun forHandsFree(basic: Boolean, monitoring: Boolean) = copy(
     basicMicrophoneSession = basic && !monitoring,
     playbackMonitor = monitoring,
+    handsFree = true,
     showInterimResults = monitoring || showInterimResults,
   )
 
