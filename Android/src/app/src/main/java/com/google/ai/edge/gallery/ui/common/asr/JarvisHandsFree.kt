@@ -48,6 +48,28 @@ internal fun shouldFinishListen(
 ): Boolean = if (heardSpeech) silenceMs >= 1500L
     else elapsedMs >= (if (followUp) 7000L else 20000L)
 
+// Android may report a sustained nonzero RMS even in a quiet room. Once words
+// arrive, only transcript progress can postpone the end of the question.
+internal class QuestionActivity {
+    private var words = ""
+    private var lastActivity: Long? = null
+
+    fun update(now: Long, transcript: String, level: Float) {
+        val current = transcript.trim().trimEnd('.', ',', '!', '?').trim()
+        if (current.isNotEmpty() && !current.equals(words, ignoreCase = true)) {
+            words = current
+            lastActivity = now
+        } else if (words.isEmpty() && level > 0.25f) {
+            // Retain audio-based endpointing for engines without interim results.
+            lastActivity = now
+        }
+    }
+
+    fun finished(now: Long, started: Long, followUp: Boolean): Boolean =
+        (words.isEmpty() && shouldFinishListen(false, 0L, now - started, followUp)) ||
+            shouldFinishListen(lastActivity != null, now - (lastActivity ?: started), now - started, followUp)
+}
+
 private val stopPhrase = Regex(
     """\bjarvis[\s,.!?—:;-]+stop\b[\s,.!?—:;-]*""",
     RegexOption.IGNORE_CASE
@@ -231,12 +253,10 @@ fun JarvisHandsFreeControls(
 
                 var result: String? = null
                 var failed = false
-                var heardSpeech = false
-                var previousTranscript = ""
+                val activity = QuestionActivity()
                 var recordingStarted = 0L
 
                 val sessionStarted = SystemClock.elapsedRealtime()
-                var lastActivity = sessionStarted
 
                 ownsSession = true
 
@@ -257,8 +277,6 @@ fun JarvisHandsFreeControls(
                                 activated = true
                                 status = "LISTENING FOR YOUR QUESTION"
                                 recordingStarted = SystemClock.elapsedRealtime()
-                                lastActivity = recordingStarted
-                                heardSpeech = false
                             }
                         }
                     }, ::onEnded)
@@ -290,33 +308,19 @@ fun JarvisHandsFreeControls(
 
                         if (recordingStarted == 0L) {
                             recordingStarted = now
-                            lastActivity = now
                         }
 
-                        if (
-                            state.audioLevel > 0.12f ||
-                            state.transcript != previousTranscript
-                        ) {
-                            heardSpeech = true
-                            lastActivity = now
-                        }
-
-                        previousTranscript = state.transcript
+                        activity.update(now, state.transcript, state.audioLevel)
                         if (JarvisWakeService.running) {
                             JarvisWakeService.showListening(
                                 activated || jarvisWakeWord.containsMatchIn(state.transcript)
                             )
                         }
 
-                        if (shouldFinishListen(
-                                heardSpeech = heardSpeech,
-                                silenceMs = now - lastActivity,
-                                elapsedMs = now - recordingStarted,
-                                followUp = activated
-                            )
-                        ) {
+                        if (activity.finished(now, recordingStarted, activated)) {
+                            val live = state.transcript.trim()
                             viewModel.finishAndSend { transcript ->
-                                result = transcript
+                                result = transcript.ifBlank { live }
                             }
 
                             var waited = 0
@@ -333,6 +337,13 @@ fun JarvisHandsFreeControls(
                                 waited += 100
                             }
 
+                            // Recover only a stalled finish, never a cancelled session.
+                            if (waited >= 6000 && result == null && enabled && sessionAllowed() &&
+                                viewModel.isDictatingOrPending
+                            ) {
+                                result = viewModel.uiState.value.transcript.trim().ifBlank { live }
+                                resetRecognizer = true
+                            }
                             break
                         }
 

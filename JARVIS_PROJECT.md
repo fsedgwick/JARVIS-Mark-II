@@ -183,3 +183,7 @@ First questions and follow-ups have no app duration cap once speech starts. Requ
 After terms and model setup, the resumed home screen opens Gemma chat once when both Gemma and Kokoro are installed. Back returns to Home. Failed, missing or deliberately removed models leave setup visible. Explicit voice choices and prior background opt-out remain respected. Grant microphone and notification access when enabling automatic listening. The first active session offers optional Android overlay and battery settings, also accessible through Setup while background voice is active.
 
 The foreground service must still be running for locked-screen wake detection. After a reboot or process termination, unlock and reopen JARVIS. Test setup on a fresh installation and a compatible update, including Back, skipping optional settings, notification Stop and locked-screen voice after idle.
+
+### Visible transcript stuck without submission
+
+Reported on tablet with the full question remaining on Live. A quiet system RMS reading of 0 dB normalizes to 0.167, above the old 0.12 threshold. After words arrive the 1.5-second timer now follows transcript changes, ignoring repeated text, trailing punctuation and microphone levels. Recover the live question if final recognition returns blank or the active finish stalls. Check steady background noise and long questions on the tablet, especially recognizers that emit partial text slowly.
