@@ -124,6 +124,8 @@ import com.google.ai.edge.gallery.ui.common.ScrollToBottomButton
 import com.google.ai.edge.gallery.ui.common.asr.rememberChatAsrDictationViewModel
 import com.google.ai.edge.gallery.ui.common.tts.ChatTtsControlBanner
 import com.google.ai.edge.gallery.ui.common.tts.TtsChatEffects
+import com.google.ai.edge.gallery.ui.common.asr.BubbleLine
+import com.google.ai.edge.gallery.ui.common.asr.JarvisWakeService
 import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackController
 import com.google.ai.edge.gallery.ui.common.tts.TtsSpeakerButton
 import com.google.ai.edge.gallery.ui.common.tts.rememberChatTtsScrollState
@@ -674,7 +676,16 @@ fun ChatPanel(
         task.id == BuiltInTaskId.LLM_CHAT &&
         asrDictationViewModel != null
     ) {
+        LaunchedEffect(viewModel, selectedModel.name) {
+            viewModel.uiState.collect { JarvisWakeService.chatChanged() }
+        }
         com.google.ai.edge.gallery.ui.common.asr.JarvisHandsFreeControls(
+            messages = {
+                viewModel.uiState.value.messagesByModel[selectedModel.name].orEmpty()
+                    .filterIsInstance<ChatMessageText>()
+                    .filter { it.side == ChatSide.USER || it.side == ChatSide.AGENT }
+                    .map { BubbleLine(it.side == ChatSide.USER, it.content) }
+            },
             viewModel = asrDictationViewModel,
             ttsController = ttsController,
             enableSpeech = { modelManagerViewModel.setAutoPlayTts(true) },

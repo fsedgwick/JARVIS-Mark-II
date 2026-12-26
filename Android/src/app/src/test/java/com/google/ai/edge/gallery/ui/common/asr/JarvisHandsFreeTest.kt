@@ -10,6 +10,17 @@ import org.junit.Test
 class JarvisHandsFreeTest {
 
     @Test
+    fun `preview shows live words then latest exchange while expansion keeps earlier turns`() {
+        val first = listOf(BubbleLine(true, "One?"), BubbleLine(false, "First"))
+        val question = BubbleLine(true, "Two?")
+        val latest = listOf(question, BubbleLine(false, "Second"))
+        assertEquals(listOf(question), bubbleLines(first, "Two?", false))
+        assertEquals(first + question, bubbleLines(first, "Two?", true))
+        assertEquals(latest, bubbleLines(first + latest, "", false))
+        assertEquals(first + latest, bubbleLines(first + latest + BubbleLine(false, " "), "", true))
+    }
+
+    @Test
     fun `activates and strips wake word from the start of the transcript`() {
         val result = resolveJarvisQuestion("Hey Jarvis what's the weather", activated = false)
 
@@ -190,5 +201,36 @@ class JarvisHandsFreeTest {
         assertEquals(WakeSetup.NONE, wakeSetup(true, false, true, true))
         assertEquals(WakeSetup.NONE, wakeSetup(true, true, false, true))
         assertEquals(WakeSetup.START, wakeSetup(true, true, true, true))
+    }
+
+    @Test
+    fun steadyMicrophoneNoiseCannotHoldACompleteQuestionOpen() {
+        val activity = QuestionActivity()
+        val text = "Hey Jarvis what time is it"
+        for (now in 0L..1500L step 100L) {
+            activity.update(now, if (now == 0L) text else "$text?", 0.17f)
+            assertEquals(now == 1500L, activity.finished(now, 0L, false))
+        }
+        assertEquals("what time is it", resolveJarvisQuestion(text, false).question)
+    }
+
+    @Test
+    fun newWordsExtendTheWindowForLongQuestions() {
+        val activity = QuestionActivity()
+        for (now in 0L..60000L step 1000L) {
+            activity.update(now, "question part $now", 0f)
+            assertFalse(activity.finished(now, 0L, true))
+        }
+        assertFalse(activity.finished(61499L, 0L, true))
+        assertTrue(activity.finished(61500L, 0L, true))
+    }
+
+    @Test
+    fun noiseAloneCannotKeepFollowUpOpen() {
+        val activity = QuestionActivity()
+        for (now in 0L..7000L step 100L) {
+            activity.update(now, "", 0.6f)
+            assertEquals(now == 7000L, activity.finished(now, 0L, true))
+        }
     }
 }
