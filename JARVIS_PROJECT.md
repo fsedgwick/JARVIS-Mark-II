@@ -177,3 +177,9 @@ This uses continuous recognition with a partial wake lock during opt-in sessions
 ### Hands-free timing update
 
 First questions and follow-ups have no app duration cap once speech starts. Request final transcription after 1.5 seconds without detected speech or transcript changes. A standalone Hey Jarvis activates listening without sending an empty question. The 7-second idle follow-up window and 20-second idle wake listener refresh still apply before speech. Hands-free system recognition resets the segment restart counter after recognised speech. Android may still end recognition and final transcription can delay sending. Test long speech on the tablet.
+
+### Guided startup after PR 14
+
+After terms and model setup, the resumed home screen opens Gemma chat once when both Gemma and Kokoro are installed. Back returns to Home. Failed, missing or deliberately removed models leave setup visible. Explicit voice choices and prior background opt-out remain respected. Grant microphone and notification access when enabling automatic listening. The first active session offers optional Android overlay and battery settings, also accessible through Setup while background voice is active.
+
+The foreground service must still be running for locked-screen wake detection. After a reboot or process termination, unlock and reopen JARVIS. Test setup on a fresh installation and a compatible update, including Back, skipping optional settings, notification Stop and locked-screen voice after idle.

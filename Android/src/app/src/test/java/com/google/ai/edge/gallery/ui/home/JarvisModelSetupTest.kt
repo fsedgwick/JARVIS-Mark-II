@@ -51,4 +51,12 @@ class JarvisModelSetupTest {
     assertFalse(needsJarvisDownload(null))
     assertFalse(needsJarvisDownload(Status.UNAVAILABLE))
   }
+
+  @Test fun automaticChatWaitsForBothModels() {
+    for (status in listOf(null, Status.FAILED, Status.NOT_DOWNLOADED, Status.PARTIALLY_DOWNLOADED)) {
+      assertFalse(setupComplete(status, Status.SUCCEEDED))
+      assertFalse(setupComplete(Status.SUCCEEDED, status))
+    }
+    assertTrue(setupComplete(Status.SUCCEEDED, Status.SUCCEEDED))
+  }
 }

@@ -51,8 +51,15 @@ private fun Context.onSetupWifi(): Boolean {
     network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
+internal fun setupComplete(chat: Status?, voice: Status?) =
+  chat == Status.SUCCEEDED && voice == Status.SUCCEEDED
+
 @Composable
-internal fun JarvisModelSetup(manager: ModelManagerViewModel, state: ModelManagerUiState) {
+internal fun JarvisModelSetup(
+  manager: ModelManagerViewModel,
+  state: ModelManagerUiState,
+  onReady: () -> Unit,
+) {
   if (state.loadingModelAllowlistError.isNotEmpty()) return
   val checked by manager.speechDownloadsChecked.collectAsState()
   if (!checked) return
@@ -72,8 +79,13 @@ internal fun JarvisModelSetup(manager: ModelManagerViewModel, state: ModelManage
     queued = emptyList()
     prefs.edit().remove(PENDING).apply()
   }
-  if (models.size == 2 && models.all { statuses[it.name]?.status == Status.SUCCEEDED }) {
-    LaunchedEffect(Unit) { clearQueue() }
+  if (setupComplete(gemma?.let { statuses[it.name]?.status }, kokoro?.let { statuses[it.name]?.status })) {
+    val latestReady by rememberUpdatedState(onReady)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+      clearQueue()
+      lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { latestReady() }
+    }
     return
   }
   val missing = models.filter { needsJarvisDownload(statuses[it.name]?.status) }

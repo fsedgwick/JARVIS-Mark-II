@@ -225,20 +225,66 @@ internal fun BackgroundVoiceControl(ready: Boolean, enableSpeech: () -> Unit, on
     confirm = false
     prefs.edit().putBoolean(VOICE_SETTING, false).apply()
   }
+  val power = remember(context) { context.getSystemService(PowerManager::class.java) }
   var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-  val overlay = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+  var unrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+  var showGuide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+  val running = JarvisWakeService.running
+  fun refresh() {
     canOverlay = Settings.canDrawOverlays(context)
+    unrestricted = power.isIgnoringBatteryOptimizations(context.packageName)
   }
-  TextButton(enabled = ready || JarvisWakeService.running, onClick = {
-    if (JarvisWakeService.running) context.disableBackgroundVoice() else confirm = true
-  }) { Text(if (JarvisWakeService.running) "STOP BACKGROUND VOICE" else "BACKGROUND VOICE") }
-  if (JarvisWakeService.running && !canOverlay) {
-    TextButton(onClick = {
-      runCatching {
-        overlay.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)))
-      }.onFailure { warning = "Overlay settings unavailable. Voice can still work." }
-    }) { Text("ALLOW FLOATING LOGO") }
+  LaunchedEffect(running, resumed) {
+    if (!resumed) return@LaunchedEffect
+    refresh()
+    if (running && !prefs.getBoolean("guide_seen", false)) {
+      showGuide = !canOverlay || !unrestricted
+    }
   }
+  val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    refresh()
+  }
+  fun openSettings(action: String) {
+    val uri = Uri.fromParts("package", context.packageName, null)
+    runCatching { settings.launch(Intent(action, uri)) }
+      .onFailure { warning = "Open JARVIS in Android Settings to adjust these options." }
+  }
+  fun finishGuide() {
+    prefs.edit().putBoolean("guide_seen", true).apply()
+    showGuide = false
+  }
+
+  androidx.compose.foundation.layout.Row {
+    TextButton(enabled = ready || running, onClick = {
+      if (running) context.disableBackgroundVoice() else confirm = true
+    }) { Text(if (running) "STOP BACKGROUND VOICE" else "BACKGROUND VOICE") }
+    if (running) TextButton(onClick = { showGuide = true }) { Text("SETUP") }
+  }
+  if (running && showGuide) AlertDialog(
+    onDismissRequest = { finishGuide() },
+    title = { Text("Hey Jarvis is ready") },
+    text = {
+      androidx.compose.foundation.layout.Column {
+        Text("You can now leave chat open in Recents and lock your screen. These Android options are optional.")
+        if (canOverlay) Text("Floating logo allowed")
+        else {
+          Text("Show the JARVIS logo over other apps while listening to your question.")
+          TextButton(onClick = { openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) }) {
+            Text("Allow floating logo")
+          }
+        }
+        if (unrestricted) Text("Battery optimisation already disabled")
+        else {
+          Text("If listening stops when locked, choose Battery → Unrestricted in app settings. This uses extra power.")
+          TextButton(onClick = { openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) }) {
+            Text("Review battery settings")
+          }
+        }
+        if (warning.isNotBlank()) Text(warning)
+      }
+    },
+    confirmButton = { TextButton(onClick = { finishGuide() }) { Text("Done") } }
+  )
   if (warning.isNotBlank()) Text(warning)
   if (confirm) AlertDialog(
     onDismissRequest = { decline() },

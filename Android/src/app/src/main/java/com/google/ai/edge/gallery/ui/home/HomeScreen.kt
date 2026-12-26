@@ -66,6 +66,9 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
+    // This flag belongs to the Home back stack entry. Back from chat must still
+    // reach Settings, even after a configuration change or a model refresh.
+    var launchHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val chatTask = tasks.find { it.id == "llm_chat" }
     val visionTask = tasks.find { it.id == "llm_ask_image" }
     val audioTask = tasks.find { it.id == "llm_ask_audio" }
@@ -156,10 +159,16 @@ fun HomeScreen(
                             color = JarvisBlue
                         )
                     } else {
-                        JarvisModelSetup(modelManagerViewModel, uiState)
+                        JarvisModelSetup(modelManagerViewModel, uiState) {
+                            if (!launchHandled && !showSettingsDialog && !showAllTools && chatTask != null) {
+                                launchHandled = true
+                                navigateToTaskScreen(chatTask)
+                            }
+                        }
 
                         Button(
                             onClick = {
+                                launchHandled = true
                                 chatTask?.let(navigateToTaskScreen)
                             },
                             enabled = chatTask != null,
