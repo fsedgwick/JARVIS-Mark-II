@@ -10,6 +10,17 @@ import org.junit.Test
 class JarvisHandsFreeTest {
 
     @Test
+    fun `preview shows live words then latest exchange while expansion keeps earlier turns`() {
+        val first = listOf(BubbleLine(true, "One?"), BubbleLine(false, "First"))
+        val question = BubbleLine(true, "Two?")
+        val latest = listOf(question, BubbleLine(false, "Second"))
+        assertEquals(listOf(question), bubbleLines(first, "Two?", false))
+        assertEquals(first + question, bubbleLines(first, "Two?", true))
+        assertEquals(latest, bubbleLines(first + latest, "", false))
+        assertEquals(first + latest, bubbleLines(first + latest + BubbleLine(false, " "), "", true))
+    }
+
+    @Test
     fun `activates and strips wake word from the start of the transcript`() {
         val result = resolveJarvisQuestion("Hey Jarvis what's the weather", activated = false)
 

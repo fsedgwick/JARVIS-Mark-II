@@ -129,12 +129,13 @@ internal fun micErrorMessage(error: Exception?): String = when (error) {
 }
 
 @Composable
-fun JarvisHandsFreeControls(
+internal fun JarvisHandsFreeControls(
     viewModel: ChatAsrDictationViewModel,
     ttsController: TtsPlaybackController?,
     assistantBusy: () -> Boolean,
     stopResponse: () -> Unit,
     enableSpeech: () -> Unit,
+    messages: () -> List<BubbleLine>,
     onQuestion: (String) -> Unit
 ): Boolean {
 
@@ -313,7 +314,8 @@ fun JarvisHandsFreeControls(
                         activity.update(now, state.transcript, state.audioLevel)
                         if (JarvisWakeService.running) {
                             JarvisWakeService.showListening(
-                                activated || jarvisWakeWord.containsMatchIn(state.transcript)
+                                (activated && state.transcript.isNotBlank()) || jarvisWakeWord.containsMatchIn(state.transcript),
+                                resolveJarvisQuestion(state.transcript, activated).question
                             )
                         }
 
@@ -425,6 +427,7 @@ fun JarvisHandsFreeControls(
 
                     resetRecognizer = true
                     latestOnQuestion(question)
+                    JarvisWakeService.submitted()
 
                     for (tick in 1..15) {
                         if (ttsController?.playbackState?.value == TtsPlaybackState.PLAYING) break
@@ -433,6 +436,7 @@ fun JarvisHandsFreeControls(
                     continue
 
                 } else if (activated && transcript.isBlank()) {
+                    JarvisWakeService.discardDraft()
                     activated = false
                 }
 
@@ -484,7 +488,7 @@ fun JarvisHandsFreeControls(
         BackgroundVoiceControl(ready = !assistantBusy(), enableSpeech = enableSpeech) {
             enabled = true
             status = "SAY HEY JARVIS"
-            JarvisWakeService.start(context.applicationContext) {
+            JarvisWakeService.start(context.applicationContext, messages) {
                 enabled = false
                 viewModel.cancel()
                 latestStop()

@@ -5,16 +5,13 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.view.WindowManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import android.view.Gravity
-import android.view.WindowManager
-import android.widget.ImageView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
@@ -55,7 +52,10 @@ class JarvisWakeService : Service() {
     private var background = false
     private var listening = false
 
-    fun start(context: Context, ended: () -> Unit) {
+    private var history: (() -> List<BubbleLine>)? = null
+
+    internal fun start(context: Context, messages: () -> List<BubbleLine>, ended: () -> Unit) {
+      history = messages
       if (onEnd != null) return
       onEnd = ended
       try {
@@ -68,26 +68,60 @@ class JarvisWakeService : Service() {
     fun stop() {
       val callback = onEnd
       onEnd = null
+      history = null
       running = false
       listening = false
       background = false
-      instance?.apply { updateLogo(); stopSelf() }
+      instance?.apply { hide(); stopSelf() }
       callback?.invoke()
     }
 
     fun setBackground(value: Boolean) {
       background = value
-      instance?.updateLogo()
+      if (!value) instance?.hide()
     }
 
-    fun showListening(value: Boolean) {
-      if (listening == value) return
+    fun showListening(value: Boolean, draft: String = "") {
+      val opening = value && !listening
       listening = value
-      instance?.updateLogo()
+      val service = instance ?: return
+      if (opening) service.dismissed = false
+      if (!value || !background || service.dismissed) return
+      val text = draft.ifBlank { "Listening…" }
+      if (opening || service.live != text) {
+        service.live = text
+        service.render(true)
+      }
+    }
+
+    fun chatChanged() {
+      instance?.let { if (it.bubble != null) it.render(false) }
+    }
+
+    fun discardDraft() {
+      instance?.apply { if (live.isNotEmpty()) hide() }
+    }
+
+    fun submitted() {
+      instance?.apply {
+        live = ""
+        if (!dismissed) render(true)
+      }
     }
   }
 
-  private var logo: ImageView? = null
+  private var bubble: JarvisBubble? = null
+  private var dismissed = false
+  private var live = ""
+  private val screenOff = object : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) { hide() }
+  }
+
+  override fun onCreate() {
+    super.onCreate()
+    registerReceiver(screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF))
+  }
+
   private var lock: PowerManager.WakeLock? = null
 
   override fun onBind(intent: Intent?) = null
@@ -132,36 +166,31 @@ class JarvisWakeService : Service() {
     return START_NOT_STICKY
   }
 
-  private fun updateLogo() {
-    val windows = getSystemService(WindowManager::class.java)
-    val visible = shouldShowWakeLogo(running, background, listening, Settings.canDrawOverlays(this))
-    if (!visible) {
-      logo?.let { runCatching { windows.removeViewImmediate(it) } }
-      logo = null
-    } else if (logo == null) {
-      val density = resources.displayMetrics.density
-      val size = (60 * density).toInt()
-      val image = ImageView(this).apply {
-        setImageResource(R.drawable.jarvis_themed)
-        setColorFilter(Color.CYAN)
-        contentDescription = "JARVIS listening"
-        background = GradientDrawable().apply {
-          shape = GradientDrawable.OVAL
-          setColor(Color.rgb(5, 18, 35))
-          setStroke((2 * density).toInt(), Color.CYAN)
-        }
-      }
-      val params = WindowManager.LayoutParams(size, size,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-        PixelFormat.TRANSLUCENT).apply {
-          gravity = Gravity.BOTTOM or Gravity.END
-          x = (18 * density).toInt()
-          y = (28 * density).toInt()
-          alpha = 0.78f
-        }
-      runCatching { windows.addView(image, params) }.onSuccess { logo = image }
+  private fun hide() {
+    bubble?.close()
+    bubble = null
+    live = ""
+  }
+
+  private fun render(open: Boolean) {
+    if (!shouldShowWakeLogo(running, background, open || bubble != null, Settings.canDrawOverlays(this)) ||
+      !getSystemService(PowerManager::class.java).isInteractive ||
+      getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    ) {
+      hide()
+      return
     }
+    if (bubble == null) {
+      val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return
+      val overlay = createWindowContext(display, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+      val window = JarvisBubble(overlay) {
+        dismissed = true
+        hide()
+      }
+      if (!window.show()) return
+      bubble = window
+    }
+    bubble?.update(history?.invoke().orEmpty(), live)
   }
 
   override fun onDestroy() {
@@ -169,7 +198,8 @@ class JarvisWakeService : Service() {
       instance = null
       stop()
     }
-    logo?.let { runCatching { getSystemService(WindowManager::class.java).removeViewImmediate(it) } }
+    unregisterReceiver(screenOff)
+    hide()
     lock?.let { if (it.isHeld) it.release() }
     super.onDestroy()
   }
@@ -266,11 +296,11 @@ internal fun BackgroundVoiceControl(ready: Boolean, enableSpeech: () -> Unit, on
     text = {
       androidx.compose.foundation.layout.Column {
         Text("You can now leave chat open in Recents and lock your screen. These Android options are optional.")
-        if (canOverlay) Text("Floating logo allowed")
+        if (canOverlay) Text("Conversation bubble allowed")
         else {
-          Text("Show the JARVIS logo over other apps while listening to your question.")
+          Text("Show your question and reply over other apps. Tap to view this chat.")
           TextButton(onClick = { openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) }) {
-            Text("Allow floating logo")
+            Text("Allow conversation bubble")
           }
         }
         if (unrestricted) Text("Battery optimisation already disabled")
