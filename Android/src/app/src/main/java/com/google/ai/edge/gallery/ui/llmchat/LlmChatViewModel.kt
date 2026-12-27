@@ -90,7 +90,11 @@ import kotlinx.coroutines.launch
 
 private const val TAG = "AGLlmChatViewModel"
 
-internal data class CompletedReply(val modelName: String, val id: String, val text: String) {
+internal fun speechBoundary(token: String, text: String): Boolean =
+  token.any { it in ".!?\n" } || (token.firstOrNull()?.isWhitespace() == true &&
+    text.getOrNull(text.length - token.length - 1)?.let { it in ".!?" } == true)
+
+internal data class CompletedReply(val modelName: String, val id: String, val text: String, val isDone: Boolean = true) {
   fun shouldSpeak(selectedModel: String, autoPlay: Boolean, activeId: String?): Boolean =
     modelName == selectedModel && text.isNotBlank() && (autoPlay || activeId == id)
 }
@@ -106,8 +110,8 @@ open class LlmChatViewModelBase(
   private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ChatViewModel(runtimeExecutor, llmSessionManager, dataStoreRepository, ioDispatcher) {
   // No replay: restoring history or reopening the screen must never speak old answers.
-  private val completedReplies = MutableSharedFlow<CompletedReply>()
-  internal val repliesForSpeech = completedReplies.asSharedFlow()
+  private val speechUpdates = MutableSharedFlow<CompletedReply>()
+  internal val repliesForSpeech = speechUpdates.asSharedFlow()
 
   private val _uiSystemPrompt = MutableStateFlow("")
   val uiSystemPrompt: StateFlow<String> = _uiSystemPrompt.asStateFlow()
@@ -422,7 +426,7 @@ open class LlmChatViewModelBase(
           addMessage(model = model, message = answer)
           setPreparing(false)
           onFirstToken(model)
-          completedReplies.emit(CompletedReply(model.name, answer.id, historical))
+          speechUpdates.emit(CompletedReply(model.name, answer.id, historical))
           persistCurrentSession(model = model, taskId = currentTaskId)
           if (isCurrentTurn()) setInProgress(false)
           onDone()
@@ -536,6 +540,16 @@ open class LlmChatViewModelBase(
                       partialContent = event.token,
                       latencyMs = latencyMs.toFloat(),
                     )
+                    // Send cumulative text at candidate boundaries. The TTS segmenter holds
+                    // incomplete tails and the final event still covers short answers.
+                    if (currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
+                      isCurrentTurn() && !turnStopped.get()
+                    ) {
+                      val partial = getLastMessage(model = model) as? ChatMessageText
+                      if (partial?.side == ChatSide.AGENT && speechBoundary(event.token, partial.content)) {
+                        speechUpdates.emit(CompletedReply(model.name, partial.id, partial.content, isDone = false))
+                      }
+                    }
                   }
                 }
 
@@ -564,7 +578,7 @@ open class LlmChatViewModelBase(
                     currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT
                   ) {
                     // Capture the spoken answer before appending the visual web links.
-                    completedReplies.emit(CompletedReply(model.name, reply.id, reply.content))
+                    speechUpdates.emit(CompletedReply(model.name, reply.id, reply.content))
                   }
                   if (evidence != null && isCurrentTurn() && reply?.side == ChatSide.AGENT) {
                     updateLastTextMessageContentIncrementally(

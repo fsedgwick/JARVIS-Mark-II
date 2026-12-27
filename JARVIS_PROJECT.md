@@ -180,10 +180,16 @@ First questions and follow-ups have no app duration cap once speech starts. Requ
 
 ### Guided startup after PR 14
 
-After terms and model setup, the resumed home screen opens Gemma chat once when both Gemma and Kokoro are installed. Back returns to Home. Failed, missing or deliberately removed models leave setup visible. Explicit voice choices and prior background opt-out remain respected. Grant microphone and notification access when enabling automatic listening. The first active session offers optional Android overlay and battery settings, also accessible through Setup while background voice is active.
+After terms and model setup, the resumed home screen opens Gemma chat once when both Gemma and Kokoro are installed. Back returns to Home. Failed, missing or deliberately removed models leave setup visible. Explicit voice choices and prior background opt-out remain respected. Grant microphone and notification access when enabling automatic listening. Optional overlay and battery settings are available through Setup while background voice is active.
 
 The foreground service must still be running for locked-screen wake detection. After a reboot or process termination, unlock and reopen JARVIS. Test setup on a fresh installation and a compatible update, including Back, skipping optional settings, notification Stop and locked-screen voice after idle.
 
 ### Visible transcript stuck without submission
 
 Reported on tablet with the full question remaining on Live. A quiet system RMS reading of 0 dB normalizes to 0.167, above the old 0.12 threshold. After words arrive the 1.5-second timer now follows transcript changes, ignoring repeated text, trailing punctuation and microphone levels. Recover the live question if final recognition returns blank or the active finish stalls. Check steady background noise and long questions on the tablet, especially recognizers that emit partial text slowly.
+
+### Faster spoken replies and voice shutdown
+
+The first-run terms screen offers automatic Hey Jarvis or setup without background listening. Model terms, downloads and Android permissions still apply. Leave the ready chat in Recents after the background voice notification appears. Existing choices survive an update. “Jarvis, turn off” or “Hey Jarvis, turn off” disables hands-free and automatic startup until Background Voice is enabled again. “Jarvis, stop” still interrupts for another question. Voice commands require active recognition, including a supported playback monitor during speech.
+
+Chat now sends cumulative speech updates at sentence boundaries, with a final event for unfinished text and short answers before visual sources are added. The shorter system prompt asks for the answer first. Check time to first word, pauses, interruption and repeated speech on a tablet. Web latency and model throughput still vary.

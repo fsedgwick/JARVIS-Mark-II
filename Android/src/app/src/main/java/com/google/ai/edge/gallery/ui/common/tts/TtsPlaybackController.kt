@@ -829,12 +829,6 @@ internal constructor(
       }
       queuedAutoPlayMessage = null
     }
-   streamingMessageId = if (isDone) null else messageId
-
-// Wait for JARVIS to finish generating before speaking.
-if (capabilityName == "llm_chat" && !isDone) {
-  return
-}
     val speakable = segmentSpeakableText(text, includeIncompleteTail = isDone)
     val chunks = speakable.sentences
 
@@ -865,6 +859,7 @@ if (capabilityName == "llm_chat" && !isDone) {
       }
     }
 
+    streamingMessageId = if (isDone) null else messageId
     _inFlightTailText.value = speakable.incompleteTail?.let { text.substring(it.start, it.end) }
   }
 

@@ -8,6 +8,7 @@
 
 package com.google.ai.edge.gallery.ui.home
 
+import com.google.ai.edge.gallery.ui.common.asr.chooseInitialVoice
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -278,6 +279,7 @@ fun HomeScreen(
     if (showTosDialog) {
         val context = LocalContext.current
         AppTosDialog(
+            onVoiceChoice = { context.chooseInitialVoice(it) },
             onTosAccepted = {
                 context.queueFirstLaunchSetup()
                 showTosDialog = false

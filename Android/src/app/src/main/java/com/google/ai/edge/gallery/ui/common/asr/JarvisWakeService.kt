@@ -25,16 +25,26 @@ import androidx.lifecycle.compose.currentStateAsState
 private const val VOICE_SETTING = "auto_start"
 private fun Context.voiceSettings() = getSharedPreferences("jarvis_voice", Context.MODE_PRIVATE)
 
+private const val INITIAL_VOICE = "initial_voice"
+
+internal fun Context.chooseInitialVoice(enabled: Boolean) {
+  val prefs = voiceSettings()
+  if (!prefs.contains(VOICE_SETTING)) {
+    prefs.edit().putBoolean(INITIAL_VOICE, enabled).putBoolean(VOICE_SETTING, enabled).apply()
+  }
+}
+
 internal fun Context.disableBackgroundVoice() {
-  voiceSettings().edit().putBoolean(VOICE_SETTING, false).apply()
+  voiceSettings().edit().remove(INITIAL_VOICE).putBoolean(VOICE_SETTING, false).apply()
   JarvisWakeService.stop()
 }
 
-internal enum class WakeSetup { ASK, START, NONE }
+internal enum class WakeSetup { ASK, REQUEST, START, NONE }
 
-internal fun wakeSetup(saved: Boolean?, ready: Boolean, resumed: Boolean, permitted: Boolean): WakeSetup =
+internal fun wakeSetup(saved: Boolean?, ready: Boolean, resumed: Boolean, permitted: Boolean, initial: Boolean = false): WakeSetup =
   when {
     !ready || !resumed || saved == false -> WakeSetup.NONE
+    saved == true && initial -> WakeSetup.REQUEST
     saved == null || !permitted -> WakeSetup.ASK
     else -> WakeSetup.START
   }
@@ -228,7 +238,7 @@ internal fun BackgroundVoiceControl(ready: Boolean, enableSpeech: () -> Unit, on
       enableSpeech()
       pending = true
     } else {
-      prefs.edit().putBoolean(VOICE_SETTING, false).apply()
+      prefs.edit().remove(INITIAL_VOICE).putBoolean(VOICE_SETTING, false).apply()
       warning = "Microphone and notification access are needed for background voice."
     }
   }
@@ -244,7 +254,11 @@ internal fun BackgroundVoiceControl(ready: Boolean, enableSpeech: () -> Unit, on
     } else if (!handled && ready && resumed) {
       handled = true
       val saved = if (prefs.contains(VOICE_SETTING)) prefs.getBoolean(VOICE_SETTING, false) else null
-      when (wakeSetup(saved, ready, resumed, permitted())) {
+      when (wakeSetup(saved, ready, resumed, permitted(), prefs.getBoolean(INITIAL_VOICE, false))) {
+        WakeSetup.REQUEST -> {
+          prefs.edit().remove(INITIAL_VOICE).apply()
+          grants.launch(permissions)
+        }
         WakeSetup.ASK -> confirm = true
         WakeSetup.START -> onStart()
         WakeSetup.NONE -> Unit
@@ -253,7 +267,7 @@ internal fun BackgroundVoiceControl(ready: Boolean, enableSpeech: () -> Unit, on
   }
   fun decline() {
     confirm = false
-    prefs.edit().putBoolean(VOICE_SETTING, false).apply()
+    prefs.edit().remove(INITIAL_VOICE).putBoolean(VOICE_SETTING, false).apply()
   }
   val power = remember(context) { context.getSystemService(PowerManager::class.java) }
   var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
@@ -267,9 +281,6 @@ internal fun BackgroundVoiceControl(ready: Boolean, enableSpeech: () -> Unit, on
   LaunchedEffect(running, resumed) {
     if (!resumed) return@LaunchedEffect
     refresh()
-    if (running && !prefs.getBoolean("guide_seen", false)) {
-      showGuide = !canOverlay || !unrestricted
-    }
   }
   val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
     refresh()
@@ -280,7 +291,6 @@ internal fun BackgroundVoiceControl(ready: Boolean, enableSpeech: () -> Unit, on
       .onFailure { warning = "Open JARVIS in Android Settings to adjust these options." }
   }
   fun finishGuide() {
-    prefs.edit().putBoolean("guide_seen", true).apply()
     showGuide = false
   }
 
