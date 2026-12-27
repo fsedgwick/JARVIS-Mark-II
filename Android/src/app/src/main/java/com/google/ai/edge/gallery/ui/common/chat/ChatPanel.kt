@@ -665,6 +665,9 @@ fun ChatPanel(
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
         ) {
+            if (isJarvisChat && viewModel is com.google.ai.edge.gallery.ui.llmchat.LlmChatViewModelBase) {
+                com.google.ai.edge.gallery.ui.llmchat.MemoryPanel(viewModel) { ttsController?.stopMemorySpeech() }
+            }
             ChatTtsControlBanner(
                 ttsController = ttsController
             )

@@ -112,6 +112,41 @@ open class LlmChatViewModelBase(
   // No replay: restoring history or reopening the screen must never speak old answers.
   private val speechUpdates = MutableSharedFlow<CompletedReply>()
   internal val repliesForSpeech = speechUpdates.asSharedFlow()
+  internal val memoryResponse = MutableStateFlow("")
+  private var device: Context? = null
+
+  internal suspend fun handleMemory(context: Context, model: Model, text: String): Boolean {
+    val app = context.applicationContext
+    device = app
+    memoryResponse.value = ""
+    if (memoryCommand(text, emptyList(), unlocked = false) == null) return false
+    val history = uiState.value.messagesByModel[model.name].orEmpty()
+      .filterIsInstance<ChatMessageText>().takeLast(4).map {
+        (if (it.side == ChatSide.USER) "You: " else "Jarvis: ") + it.content
+      }
+    val response = try {
+      kotlinx.coroutines.withContext(Dispatchers.IO) {
+        if (!app.memoryUnlocked()) "Unlock your tablet to use personal memory."
+        else MemoryStore.update(app.memoryFile()) { notes ->
+          memoryCommand(text, notes, app.memoryUnlocked(), recap(history))
+        }?.answer
+      }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      "I couldn't access memory on this tablet."
+    }
+    if (response == null) return false
+    viewModelScope.launch {
+      val reply = if (app.memoryUnlocked()) response else "Unlock your tablet to use personal memory."
+      memoryResponse.value = reply
+      speechUpdates.emit(CompletedReply(model.name, MEMORY_SPEECH + java.util.UUID.randomUUID(), reply))
+      kotlinx.coroutines.delay(15000)
+      memoryResponse.compareAndSet(reply, "")
+    }
+    return true
+  }
+
 
   private val _uiSystemPrompt = MutableStateFlow("")
   val uiSystemPrompt: StateFlow<String> = _uiSystemPrompt.asStateFlow()
@@ -434,8 +469,11 @@ open class LlmChatViewModelBase(
         }
         val evidence = search?.let { JarvisWeb.lookup(it) }
         val jarvisContext = JarvisOnlineTools.getContext(if (search == null) normalizedInput else "")
+        val style = device?.takeIf { it.memoryUnlocked() }?.let { app ->
+          runCatching { replyStyle(MemoryStore.read(app.memoryFile())) }.getOrNull()
+        }.orEmpty()
         val request = AgentRequest(
-          query = "$finalQuery\n\nAdditional information:\n$jarvisContext" + evidence?.context.orEmpty(),
+          query = "$finalQuery\n\nAdditional information:\n$jarvisContext" + evidence?.context.orEmpty() + "\n" + style,
           attachments = attachments,
           metadata = metadata
         )
