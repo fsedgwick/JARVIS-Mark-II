@@ -45,7 +45,7 @@ import com.google.ai.edge.gallery.ui.common.MarkdownText
 /** A composable for Terms of Service dialog, shown once when app is launched. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppTosDialog(onTosAccepted: () -> Unit, viewingMode: Boolean = false) {
+fun AppTosDialog(onTosAccepted: () -> Unit, viewingMode: Boolean = false, onVoiceChoice: (Boolean) -> Unit = {}) {
   Dialog(
     properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
     onDismissRequest = { if (viewingMode) onTosAccepted() },
@@ -71,7 +71,12 @@ fun AppTosDialog(onTosAccepted: () -> Unit, viewingMode: Boolean = false) {
               modifier = Modifier.padding(top = 16.dp),
             )
           }
-          // Short content.
+          if (!viewingMode) {
+            Text(
+              "With Hey Jarvis, the microphone stays on in other apps and while locked, using extra battery. Anyone nearby can ask questions and hear answers. Web questions may go to Bing and Wikipedia. Say “Jarvis, turn off” or stop from the notification.",
+              modifier = Modifier.padding(top = 12.dp),
+            )
+          }
           MarkdownText(
             stringResource(R.string.tos_dialog_body),
             smallFontSize = true,
@@ -82,15 +87,19 @@ fun AppTosDialog(onTosAccepted: () -> Unit, viewingMode: Boolean = false) {
 
         // Accept button.
         Button(
-          onClick = onTosAccepted,
-          modifier = Modifier.padding(top = 28.dp, bottom = 24.dp).align(Alignment.End),
+          onClick = {
+            if (!viewingMode) onVoiceChoice(true)
+            onTosAccepted()
+          },
+          modifier = Modifier.padding(top = 12.dp, bottom = 8.dp).align(Alignment.End),
         ) {
-          Text(
-            stringResource(
-              if (viewingMode) R.string.close
-              else R.string.tos_dialog_accept_and_continue_button_label
-            )
-          )
+          Text(if (viewingMode) stringResource(R.string.close) else "Accept terms & enable Hey Jarvis")
+        }
+        if (!viewingMode) {
+          androidx.compose.material3.TextButton(
+            onClick = { onVoiceChoice(false); onTosAccepted() },
+            modifier = Modifier.align(Alignment.End),
+          ) { Text("Accept terms without background voice") }
         }
       }
     }

@@ -78,7 +78,7 @@ fun TtsChatEffects(
         if (controller.isAvailable &&
           reply.shouldSpeak(selectedModelName, latestAutoPlay, controller.activeMessageId.value)
         ) {
-          controller.streamAutoPlay(reply.id, reply.text, isDone = true, capabilityName = capabilityName)
+          controller.streamAutoPlay(reply.id, reply.text, isDone = reply.isDone, capabilityName = capabilityName)
         }
       }
     }

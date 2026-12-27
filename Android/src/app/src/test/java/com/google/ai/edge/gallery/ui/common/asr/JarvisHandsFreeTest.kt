@@ -8,6 +8,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JarvisHandsFreeTest {
+    @Test
+    fun turnOffRequiresAnAddressedStandaloneCommand() {
+        assertTrue(isTurnOffCommand("Jarvis turn off"))
+        assertTrue(isTurnOffCommand("Hey, JARVIS, turn off!"))
+        assertFalse(isTurnOffCommand("Jarvis turn off the light"))
+        assertFalse(isTurnOffCommand("turn off"))
+        assertFalse(isTurnOffCommand("Jarvis stop"))
+        assertFalse(isTurnOffCommand("Jarvis turn off", "Say Jarvis, turn off."))
+    }
+
+    @Test
+    fun firstLaunchConsentGoesStraightToAndroidPermissionsOnlyWhenReady() {
+        assertEquals(WakeSetup.REQUEST, wakeSetup(true, true, true, false, initial = true))
+        assertEquals(WakeSetup.NONE, wakeSetup(false, true, true, true, initial = true))
+        assertEquals(WakeSetup.NONE, wakeSetup(true, true, false, false, initial = true))
+    }
+
 
     @Test
     fun `preview shows live words then latest exchange while expansion keeps earlier turns`() {

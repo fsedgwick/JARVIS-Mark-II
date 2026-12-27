@@ -70,6 +70,14 @@ internal class QuestionActivity {
             shouldFinishListen(lastActivity != null, now - (lastActivity ?: started), now - started, followUp)
 }
 
+private val turnOffPhrase = Regex(
+    """(?:hey[\s,.-]+)?jarvis[\s,.!?:-]+turn\s+off[\s,.!?]*""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun isTurnOffCommand(text: String, spoken: String = ""): Boolean =
+    turnOffPhrase.matches(text.trim()) && !turnOffPhrase.containsMatchIn(spoken)
+
 private val stopPhrase = Regex(
     """\bjarvis[\s,.!?—:;-]+stop\b[\s,.!?—:;-]*""",
     RegexOption.IGNORE_CASE
@@ -273,8 +281,10 @@ internal fun JarvisHandsFreeControls(
                         } else {
                             val spoken = ttsController.sentences.value
                                 .getOrNull(ttsController.currentSentenceIndex.value)?.cleanSpokenText.orEmpty()
-                            interruption.accept(text, spoken) {
-                                ttsController.stop()
+                            if (isTurnOffCommand(text, spoken)) text
+                            else interruption.accept(text, spoken) {
+                                ttsController.dismiss()
+                                latestStop()
                                 activated = true
                                 status = "LISTENING FOR YOUR QUESTION"
                                 recordingStarted = SystemClock.elapsedRealtime()
@@ -302,7 +312,7 @@ internal fun JarvisHandsFreeControls(
 
                         // Playback can last longer than a normal question. Start the
                         // follow-up window only once the command has stopped the voice.
-                        if (interruption != null && !interruption.interrupted) {
+                        if (interruption != null && !interruption.interrupted && !isTurnOffCommand(state.transcript)) {
                             delay(100)
                             continue
                         }
@@ -365,6 +375,14 @@ internal fun JarvisHandsFreeControls(
                 ownsSession = false
 
                 if (!enabled) break
+                if (!failed && isTurnOffCommand(result.orEmpty())) {
+                    enabled = false
+                    ttsController?.dismiss()
+                    if (!JarvisWakeService.running) latestStop()
+                    context.disableBackgroundVoice()
+                    status = "HANDS-FREE OFF"
+                    break
+                }
                 if (interruption != null && !interruption.interrupted && !failed) {
                     // Discard all speaker audio, allowing the speaker to drain at natural end.
                     delay(if (sessionAllowed() || listenAfterTap) 100 else 1000)
