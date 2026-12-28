@@ -2,6 +2,7 @@ package com.google.ai.edge.gallery.ui.workshop
 
 import kotlin.math.*
 
+@kotlinx.serialization.Serializable
 internal data class Vertex(val x: Float, val y: Float, val z: Float)
 internal data class Face(val index: Int, val vertices: List<Vertex>, val shade: Float, val tint: String? = null) {
     val depth = vertices.sumOf { it.z.toDouble() }
@@ -111,7 +112,12 @@ internal fun Project.faces(seconds: Float? = null): List<Face> {
         if (part.shape in hardwareSizes) {
             val drive = links.firstOrNull { it.child==part.name && it.kind=="motor" }
             val phase = if (seconds!=null && drive!=null) seconds*drive.speed/100f else null
-            part.mesh(phase).forEach(::render)
+            if (part.carving==null) part.mesh(phase).forEach(::render)
+            else {
+                render(part)
+                val moving=part.movingPieces()
+                part.mesh(phase).forEachIndexed { i, piece -> if(i in moving) render(piece) }
+            }
         } else render(part)
     }
     return faces.sortedBy { it.depth }

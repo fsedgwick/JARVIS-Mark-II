@@ -80,7 +80,7 @@ internal class WorkshopState(
     private var lookup: Job? = null
     private var pendingVoice = false
 
-    fun stamp(face: Face,x: Float,y: Float) {
+    fun stamp(face: Face,x: Float,y: Float,trail: List<StrokeHit> = emptyList()) {
         if (building || saving || !unlocked()) return
         cancelAdvice()
         val scene=project
@@ -89,7 +89,7 @@ internal class WorkshopState(
             if (project.parts!=scene.parts) previous=scene
             message="Painted ${project.current?.name} $paint"
         } else if (brush=="Crater") {
-            val (result,notice)=scene.carve(face,x,y,diameter,through)
+            val (result,notice)=scene.carve(face,x,y,diameter,through,trail)
             if (result!=scene) previous=scene
             project=result
             message=notice
@@ -335,14 +335,15 @@ internal class WorkshopState(
             "start" -> {
                 if (p.parts.isEmpty()) return report("Add a part first.",voice)
                 val powered=p.withDrives()
-                if (!powered.hasFreeArm() && powered.links.none { it.kind!="fixed" }) return report(p.weightCheck()+" Static design. Add a drive or moving joint.",voice)
+
                 if (action.amount>=0) {
                     if (action.amount !in 1f..100f) return report("Choose 1 to 100 percent.",voice)
                     project=powered.copy(links=powered.links.map { it.copy(speed=if(it.speed<0) -action.amount else action.amount) })
                 }
                 if (p!=project) previous=p
-                running=true
-                report("Simulation running. "+p.weightCheck()+" Motion preview only.",voice)
+                val result=project.simulation()
+                running=result.scene.hasFreeArm() || result.scene.links.any { it.kind!="fixed" && it.speed!=0f }
+                report((if(running) "Simulation running. " else "Static check. ")+result.report,voice)
             }
             "stop" -> report("Preview stopped.",voice)
             "close" -> { visible = false; project = saved; name = savedName; previous = null; report("Workshop closed.",voice) }
@@ -517,7 +518,7 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
     LaunchedEffect(tab,query) { scroll.scrollTo(0) }
     Column(modifier.padding(horizontal = 8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            for (label in listOf("Add","Tools","Edit","Motion","Joints","Parts")) {
+            for (label in listOf("Add","Tools","Power","Edit","Motion","Joints","Parts")) {
                 TextButton(onClick={focus.clearFocus(); state.tool=label}) {
                     Text(if (label=="Add") "Add part" else label,color=if(tab==label) cyan else Color.White)
                 }
@@ -531,7 +532,7 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
                 colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White))
         }
         Column(Modifier.verticalScroll(scroll)) {
-        if (tab=="Tools") DrawingTools(state) else if (tab=="Joints") JointControls(state) else if (tab=="Add") {
+        if (tab=="Power") PowerPanel(state) else if (tab=="Tools") DrawingTools(state) else if (tab=="Joints") JointControls(state) else if (tab=="Add") {
             val results = remember(query) { searchParts(query) }
             if (results.isEmpty()) Text("No matches • Try a shape or mechanism")
             for (row in results.chunked(3)) {
@@ -635,20 +636,41 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
     }
     val p = motion?.frame(progress.value) ?: state.project
     var elapsed by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(state.running) {
+    val simulation = remember(p,state.running) { if(state.running) p.simulation() else null }
+    val preview = simulation?.scene ?: p
+    LaunchedEffect(state.running,preview) {
         elapsed=0f
         if (state.running) {
             val start=withFrameNanos { it }
-            while (isActive) elapsed=withFrameNanos { (it-start)/1e9f }
+            var contacts=preview.contacts(0f)
+            var checked=0f
+            while (isActive) {
+                val next=withFrameNanos { (it-start)/1e9f }
+                if (simulation!=null && next>=simulation.runtimeSeconds) {
+                    state.message="Paused • estimated battery depleted. Tap the model to exit."
+                    break
+                }
+                if (next-checked>=.05f) {
+                    val current=preview.contacts(next)
+                    val collision=(current-contacts).firstOrNull()
+                    contacts=current
+                    if (collision!=null) {
+                        state.message="Paused at ${next.fmt()} s • possible collision: $collision. Tap the model to exit.\n"+state.message
+                        break
+                    }
+                    checked=next
+                }
+                elapsed=next
+            }
         }
     }
     val time=if(state.running) elapsed else null
-    val preview = remember(p,state.running) { if(state.running) p.withDrives() else p }
     val faces = remember(preview, time) {
         val frame=if(time!=null && preview.hasFreeArm()) preview.previewArms(time) else preview
         frame.faces(time)
     }
     val latestFaces by rememberUpdatedState(faces)
+    var trace by remember { mutableStateOf(emptyList<Offset>()) }
     var dragging by remember { mutableStateOf(false) }
     var alignment by remember { mutableStateOf<SnapResult?>(null) }
     var overBin by remember { mutableStateOf(false) }
@@ -667,6 +689,10 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                         it.contains((down.position.x-size.width/2f)/scale,(down.position.y-size.height/2f)/scale)
                     }
                     val hit=tapped?.index ?: -1
+                    val carving=state.drawing && state.brush=="Crater" && tapped!=null
+                    val trail=mutableListOf<StrokeHit>()
+                    var ended=false
+                    if (carving) trace=listOf(down.position)
                     val targets = if (hit >= 0 && grip==null && state.snapping && scale>0f)
                         SnapTargets(start.copy(selected=hit),10.dp.toPx()/scale) else null
                     var orbit = false
@@ -681,6 +707,25 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                             if (event.changes.count { it.pressed } > 1) orbit = true
                             val delta = touch-down.position
                             if (orbit || delta.getDistance() > viewConfiguration.touchSlop) moved = true
+                            if (carving && !orbit && moved) {
+                                if (!ended && (touch-trace.last()).getDistance()>=2.dp.toPx()) {
+                                    val x=(touch.x-size.width/2f)/scale
+                                    val y=(touch.y-size.height/2f)/scale
+                                    val face=latestFaces.lastOrNull { it.contains(x,y) }
+                                    if (face==null || face.index!=hit) ended=true
+                                    else {
+                                        if (trail.size>=64) {
+                                            val reduced=trail.filterIndexed { i,_ -> i%2==1 }
+                                            trail.clear()
+                                            trail.addAll(reduced)
+                                        }
+                                        trail.add(StrokeHit(face,x,y))
+                                        trace=trace+touch
+                                    }
+                                }
+                                change.consume()
+                                continue
+                            }
                             if (moved && (dragging || event.changes.any { it.pressed })) {
                                 if (!orbit && handles!=null && grip!=null) {
                                     state.project=start.change { handles.transform(it,grip,delta) }
@@ -709,9 +754,9 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                                 state.previous=start
                                 state.message=if (grip==handles?.rotate) "Part rotated" else "Part resized"
                             }
-                        } else if (!moved && state.drawing && tapped!=null) {
+                        } else if (!orbit && (carving || !moved) && state.drawing && tapped!=null) {
                             if (state.project==start) state.stamp(tapped,(down.position.x-size.width/2f)/scale,
-                                (down.position.y-size.height/2f)/scale)
+                                (down.position.y-size.height/2f)/scale,trail)
                         } else if (!moved) {
                             state.project = start.copy(selected=hit)
                             if (hit>=0 && state.tool !in listOf("Motion","Tools")) state.tool="Edit"
@@ -724,6 +769,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                             } else state.message = alignment?.dock?.let { "Snapped to $it" } ?: "Part moved"
                         }
                     } finally {
+                        trace=emptyList()
                         alignment = null
                         dragging = false
                         overBin = false
@@ -757,6 +803,14 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 val selected = face.index == p.selected
                 if (part.carving==null) drawPath(path, if (selected) Color.White.copy(alpha = if (part.shape == "Cube") .9f else .24f)
                     else rgb.copy(alpha = .34f), style = Stroke(if (selected) 1.4f else 1f))
+            }
+            if (trace.isNotEmpty()) {
+                val width=(state.diameter/MM*scale).coerceAtLeast(2.dp.toPx())
+                val path=Path().apply {
+                    moveTo(trace.first().x,trace.first().y)
+                    trace.drop(1).forEach { lineTo(it.x,it.y) }
+                }
+                drawPath(path,cyan.copy(alpha=.5f),style=Stroke(width,cap=androidx.compose.ui.graphics.StrokeCap.Round))
             }
             val view = BenchView(p.yaw,p.pitch)
             if (dragging && !overBin) {
@@ -821,7 +875,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             alignment?.dock!=null -> "Snap • ${alignment?.dock}"
             alignment?.alignedX==true || alignment?.alignedY==true -> "Centre aligned"
             else -> "Drop in bin to remove"
-        } else if (state.drawing && !state.running) "Tap to apply • ${state.brush}"
+        } else if (state.drawing && !state.running) "Tap or carve by dragging • ${state.brush}"
         else if (p.current!=null && !state.running) "Corners resize • Circle rotates" else "${p.parts.size} parts • ${(p.zoom*100).toInt()}% • Gold dot = centre of mass", Modifier.align(Alignment.BottomStart).padding(12.dp),
             color = cyan, fontSize = 11.sp)
     }
@@ -860,7 +914,7 @@ private fun Shopping(state: WorkshopState, modifier: Modifier) {
                 }
                 TextButton(onClick={ visit(item.compare) }) { Text("Compare shops",color=cyan) }
             }
-            val stock=state.project.parts.filter { it.material==item.material && it.shape in carveable }
+            val stock=state.project.parts.filter { it.material==item.material && (it.shape in carveable || it.carving!=null) }
             if (stock.isNotEmpty()) {
                 Text("Tools for ${item.material}",color=cyan)
                 ToolLinks(item,stock.any { it.carving!=null || it.shape=="Ring" },::visit)

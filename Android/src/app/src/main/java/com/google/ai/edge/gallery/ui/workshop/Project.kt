@@ -15,6 +15,7 @@ internal data class Part(
     val material: String = "PLA",
     val rx: Float = 0f, val ry: Float = 0f, val rz: Float = 0f,
     val kit: String = "",
+    val ratings: Ratings = Ratings(),
     val carving: Carving? = null,
     val output: Float = 0f,
     val ballast: Float = 0f,
@@ -69,7 +70,11 @@ internal data class Project(
     }
     fun remove() = if (current == null) this else copy(
         links = links.filterNot { it.child == current?.name || it.parent == current?.name },
-        parts = parts.filterIndexed { i, _ -> i != selected }, selected = parts.size - 2
+        parts = parts.filterIndexed { i, _ -> i != selected }.map { part ->
+            if (current?.shape=="Battery" && part.ratings.source==current?.name)
+                part.copy(ratings=part.ratings.copy(source="Disconnected"))
+            else part
+        }, selected = parts.size - 2
     )
 }
 

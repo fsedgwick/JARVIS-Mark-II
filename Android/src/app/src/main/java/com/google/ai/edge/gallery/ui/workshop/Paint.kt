@@ -48,13 +48,13 @@ internal fun DrawingTools(state: WorkshopState) {
             Box(Modifier.fillMaxWidth().height(28.dp).background(Color(paintValue(state.paint))))
         }
         "Crater" -> {
-            Text("Tap a solid shape • ${state.diameter.fmt()} mm diameter",color=accent)
+            Text("Tap or drag a line • ${state.diameter.fmt()} mm diameter",color=accent)
             Slider(state.diameter,{state.diameter=it},valueRange=2f..100f)
             Row {
                 TextButton(onClick={state.through=false}) { Text("Dent",color=if(!state.through) accent else Color.White) }
                 TextButton(onClick={state.through=true}) { Text("Through hole",color=if(state.through) accent else Color.White) }
             }
-            Text("Holes follow the local axis facing you. Cuts use a 32-cell grid per axis. Small cuts may need a larger diameter.")
+            Text("Drag for a groove or through-slot. Cuts affect housings, leaving moving internals intact. Holes follow the local axis facing you. Cuts use a 32-cell grid per axis. Small cuts may need a larger diameter.")
             if (state.project.current?.carving!=null) {
                 TextButton(onClick={state.updatePart { it.copy(carving=null) }}) { Text("Clear selected cuts",color=accent) }
             }
