@@ -16,6 +16,8 @@ internal fun guidedCommand(text: String, open: Boolean): WorkshopAction? {
     if (parse("(?:build|make|create|model|put) (?:this|that|it|what we discussed|our design) (?:in|into) (?:the )?(?:3d )?(?:workspace|workshop|workbench)(?: .*)?") != null)
         return WorkshopAction("draft")
     if (!open) return null
+    parse("(?:turn |switch )?snap(?:ping)? (on|off)")?.let { return WorkshopAction("snap",it[1]) }
+    parse("(?:turn|switch) (on|off) snap(?:ping)?")?.let { return WorkshopAction("snap",it[1]) }
     if (text in listOf("start guided editing","guided edit","keep asking for adjustments"))
         return WorkshopAction("guide")
     if (parse("(?:that['’]?s |we['’]?re |we are |i['’]?m |it is |that is )?(?:finished|done|finish|stop|stop asking|stop asking for adjustments|stop editing|end session|no more adjustments|no more changes)") != null)

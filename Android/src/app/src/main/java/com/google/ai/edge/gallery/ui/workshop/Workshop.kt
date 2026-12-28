@@ -41,6 +41,7 @@ internal class WorkshopState(
 ) {
     var searchFocused by mutableStateOf(false)
     var search by mutableStateOf("")
+    var snapping by mutableStateOf(true)
     var tool by mutableStateOf("Add")
     var transition by mutableStateOf<Transition?>(null)
     var visible by mutableStateOf(false)
@@ -285,6 +286,10 @@ internal class WorkshopState(
         if (action.verb!="reverse") running=false
         if (action.verb in listOf("close","new","open")) endSession()
         when (action.verb) {
+            "snap" -> {
+                snapping = action.value=="on"
+                report("Snapping ${action.value}.",voice)
+            }
             "guide" -> {
                 guided=true
                 report("Ready to edit.",voice)
@@ -411,6 +416,9 @@ internal fun Workshop(state: WorkshopState) {
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment=Alignment.CenterVertically) {
                         if (!state.guided) TextButton(onClick={ act("guide") }) { Text("Guided edit",color=cyan) }
+                        TextButton(onClick={ act("snap",if (state.snapping) "off" else "on") }) {
+                            Text(if (state.snapping) "Snap on" else "Snap off",color=if(state.snapping) cyan else Color.White)
+                        }
                         TextButton(onClick={ act("undo") }) { Text("Undo",color=cyan) }
                         TextButton(onClick={ act("balance") }) { Text("Balance",color=cyan) }
                         TextButton(onClick={ act("shop") }) { Text("Buy materials",color=cyan) }
@@ -593,6 +601,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
     val faces = remember(p, time) { p.faces(time) }
     val latestFaces by rememberUpdatedState(faces)
     var dragging by remember { mutableStateOf(false) }
+    var alignment by remember { mutableStateOf<SnapResult?>(null) }
     var overBin by remember { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xff081d30))) {
         Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Drag corners to resize, circle to rotate, part to move, space to orbit, pinch to zoom." }
@@ -608,6 +617,8 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                     val hit = latestFaces.lastOrNull {
                         it.contains((down.position.x-size.width/2f)/scale,(down.position.y-size.height/2f)/scale)
                     }?.index ?: -1
+                    val targets = if (hit >= 0 && grip==null && state.snapping && scale>0f)
+                        SnapTargets(start.copy(selected=hit),10.dp.toPx()/scale) else null
                     var orbit = false
                     var moved = false
                     var touch = down.position
@@ -620,17 +631,18 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                             if (event.changes.count { it.pressed } > 1) orbit = true
                             val delta = touch-down.position
                             if (orbit || delta.getDistance() > viewConfiguration.touchSlop) moved = true
-                            if (moved && event.changes.any { it.pressed }) {
+                            if (moved && (dragging || event.changes.any { it.pressed })) {
                                 if (!orbit && handles!=null && grip!=null) {
                                     state.project=start.change { handles.transform(it,grip,delta) }
                                 } else if (!orbit && hit >= 0) {
                                     dragging = true
                                     overBin = touch.x in size.width-bin..size.width.toFloat() && touch.y in 0f..bin
-                                    state.project = start.copy(selected=hit).change {
-                                        it.drag(delta.x/scale,delta.y/scale,start.yaw,start.pitch)
-                                    }.follow(start)
+                                    val raw = start.parts[hit].drag(delta.x/scale,delta.y/scale,start.yaw,start.pitch)
+                                    alignment = if (overBin || !state.snapping) null else targets?.align(raw)
+                                    state.project = start.copy(selected=hit).change { alignment?.part ?: raw }.follow(start)
                                 } else {
                                     if (dragging || (grip!=null && state.project.parts!=start.parts)) state.project = start
+                                    alignment = null
                                     dragging = false
                                     overBin = false
                                     val old = state.project
@@ -656,9 +668,10 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                             if (overBin && touch.x in size.width-bin..size.width.toFloat() && touch.y in 0f..bin) {
                                 state.project = start.copy(selected=hit).remove()
                                 state.message = "Part removed • Undo to restore"
-                            } else state.message = "Part moved"
+                            } else state.message = alignment?.dock?.let { "Snapped to $it" } ?: "Part moved"
                         }
                     } finally {
+                        alignment = null
                         dragging = false
                         overBin = false
                     }
@@ -692,14 +705,23 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 drawPath(path, if (selected) Color.White.copy(alpha = if (part.shape == "Cube") .9f else .24f)
                     else rgb.copy(alpha = .34f), style = Stroke(if (selected) 1.4f else 1f))
             }
+            val view = BenchView(p.yaw,p.pitch)
+            if (dragging && !overBin) {
+                val highlight = Color(0xff63ffad)
+                val width = 1.dp.toPx()
+                drawLine(cyan.copy(alpha=.4f),Offset(center.x,0f),Offset(center.x,size.height),width)
+                drawLine(cyan.copy(alpha=.4f),Offset(0f,center.y),Offset(size.width,center.y),width)
+                alignment?.let { snap ->
+                    val point = center + view.center(snap.part)*scale
+                    val vertical = if (snap.alignedX || snap.dock!=null) highlight else cyan
+                    val horizontal = if (snap.alignedY || snap.dock!=null) highlight else cyan
+                    drawLine(vertical, Offset(point.x,0f), Offset(point.x,size.height),width*1.5f)
+                    drawLine(horizontal, Offset(0f,point.y), Offset(size.width,point.y),width*1.5f)
+                }
+            }
             if (p.parts.isNotEmpty()) {
                 val mass = p.centre()
-                val a = Math.toRadians(p.yaw.toDouble())
-                val b = Math.toRadians(p.pitch.toDouble())
-                val px = mass.x*kotlin.math.cos(a) + mass.z*kotlin.math.sin(a)
-                val pz = mass.z*kotlin.math.cos(a) - mass.x*kotlin.math.sin(a)
-                val py = pz*kotlin.math.sin(b) - mass.y*kotlin.math.cos(b)
-                val mark = center + Offset(px.toFloat(),py.toFloat())*scale
+                val mark = center + view.project(mass.x,mass.y,mass.z)*scale
                 drawCircle(ink,8.dp.toPx(),mark)
                 drawCircle(Color(0xffffbf49),6.dp.toPx(),mark,style=Stroke(2.dp.toPx()))
                 drawCircle(Color.White,2.dp.toPx(),mark)
@@ -742,7 +764,11 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 Text("+  Build a robotic arm", color = cyan)
             }
         }
-        Text(if (dragging) "Drop in bin to remove" else if (p.current!=null && !state.running) "Corners resize • Circle rotates" else "${p.parts.size} parts • ${(p.zoom*100).toInt()}% • Gold dot = centre of mass", Modifier.align(Alignment.BottomStart).padding(12.dp),
+        Text(if (overBin) "Release to remove" else if (dragging) when {
+            alignment?.dock!=null -> "Snap • ${alignment?.dock}"
+            alignment?.alignedX==true || alignment?.alignedY==true -> "Centre aligned"
+            else -> "Drop in bin to remove"
+        } else if (p.current!=null && !state.running) "Corners resize • Circle rotates" else "${p.parts.size} parts • ${(p.zoom*100).toInt()}% • Gold dot = centre of mass", Modifier.align(Alignment.BottomStart).padding(12.dp),
             color = cyan, fontSize = 11.sp)
     }
 }
