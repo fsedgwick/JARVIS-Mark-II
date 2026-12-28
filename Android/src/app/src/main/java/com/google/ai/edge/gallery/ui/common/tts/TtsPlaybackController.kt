@@ -1012,6 +1012,12 @@ internal constructor(
     playbackSelection = null
   }
 
+  internal fun stopMemorySpeech() {
+    val prefix = com.google.ai.edge.gallery.ui.llmchat.MEMORY_SPEECH
+    if (queuedAutoPlayMessage?.messageId?.startsWith(prefix) == true) queuedAutoPlayMessage = null
+    if (_activeMessageId.value?.startsWith(prefix) == true) dismiss()
+  }
+
   /** Stops playback at the user's request, and keeps [streamAutoPlay] from restarting it. */
   fun dismiss() {
     _activeMessageId.value?.let { dismissedMessageIds.add(it) }

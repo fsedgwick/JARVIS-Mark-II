@@ -262,80 +262,91 @@ fun ChatViewWrapper(
   val scope = rememberCoroutineScope()
   var sessionRestoreJob by remember { mutableStateOf<Job?>(null) }
 
+  fun sendToChat(model: Model, messages: List<ChatMessage>) {
+    for (message in messages) {
+      viewModel.addMessage(model = model, message = message)
+    }
+
+    var text = ""
+    val images: MutableList<Bitmap> = mutableListOf()
+    val audioMessages: MutableList<ChatMessageAudioClip> = mutableListOf()
+    val fileMessages: MutableList<ChatMessageFile> = mutableListOf()
+    var chatMessageText: ChatMessageText? = null
+    for (message in messages) {
+      if (message is ChatMessageText) {
+        chatMessageText = message
+        text = message.content
+      } else if (message is ChatMessageImage) {
+        images.addAll(message.bitmaps)
+      } else if (message is ChatMessageAudioClip) {
+        audioMessages.add(message)
+      } else if (message is ChatMessageFile) {
+        fileMessages.add(message)
+      }
+    }
+    if (
+      (text.isNotEmpty() && chatMessageText != null) ||
+        audioMessages.isNotEmpty() ||
+        fileMessages.isNotEmpty()
+    ) {
+      if (text.isNotEmpty()) {
+        modelManagerViewModel.addTextInputHistory(text)
+      }
+      viewModel.generateResponse(
+        model = model,
+        input = text,
+        images = images,
+        audioMessages = audioMessages,
+        files = fileMessages,
+        onFirstToken = onFirstToken,
+        onDone = { onGenerateResponseDone(model) },
+        onError = { errorMessage ->
+          viewModel.handleError(
+            context = context,
+            task = task,
+            model = model,
+            errorMessage = errorMessage,
+            modelManagerViewModel = modelManagerViewModel,
+          )
+        },
+        allowThinking = task.allowCapability(ModelCapability.LLM_THINKING, model),
+      )
+
+      val activeSkills = getActiveSkills(text)
+      Log.d(
+        TAG,
+        "Analytics: generate_action, capability_name=${task.id}, active_skills=${activeSkills.joinToString(",")}, active_mcp_servers_count=$mcpCount, active_mcp_tools_count=$mcpToolsCount",
+      )
+      firebaseAnalytics?.logEvent(
+        GalleryEvent.GENERATE_ACTION.id,
+        Bundle().apply {
+          putString("capability_name", task.id)
+          putString("model_id", model.name)
+          putBoolean("has_image", images.isNotEmpty())
+          putInt("image_count", images.size)
+          putBoolean("has_audio", audioMessages.isNotEmpty())
+          putInt("audio_count", audioMessages.size)
+          putInt("active_skills_count", activeSkills.size)
+          putString("active_skills_list", activeSkills.joinToString(","))
+          putInt("active_mcp_servers_count", mcpCount)
+          putInt("active_mcp_tools_count", mcpToolsCount)
+        },
+      )
+    }
+  }
+
   ChatView(
     task = task,
     viewModel = viewModel,
     modelManagerViewModel = modelManagerViewModel,
     onSendMessage = { model, messages ->
-      for (message in messages) {
-        viewModel.addMessage(model = model, message = message)
-      }
-
-      var text = ""
-      val images: MutableList<Bitmap> = mutableListOf()
-      val audioMessages: MutableList<ChatMessageAudioClip> = mutableListOf()
-      val fileMessages: MutableList<ChatMessageFile> = mutableListOf()
-      var chatMessageText: ChatMessageText? = null
-      for (message in messages) {
-        if (message is ChatMessageText) {
-          chatMessageText = message
-          text = message.content
-        } else if (message is ChatMessageImage) {
-          images.addAll(message.bitmaps)
-        } else if (message is ChatMessageAudioClip) {
-          audioMessages.add(message)
-        } else if (message is ChatMessageFile) {
-          fileMessages.add(message)
+      val command = messages.singleOrNull() as? ChatMessageText
+      if (taskId == BuiltInTaskId.LLM_CHAT && command != null) {
+        scope.launch {
+          if (!viewModel.handleMemory(context, model, command.content)) sendToChat(model, messages)
         }
-      }
-      if (
-        (text.isNotEmpty() && chatMessageText != null) ||
-          audioMessages.isNotEmpty() ||
-          fileMessages.isNotEmpty()
-      ) {
-        if (text.isNotEmpty()) {
-          modelManagerViewModel.addTextInputHistory(text)
-        }
-        viewModel.generateResponse(
-          model = model,
-          input = text,
-          images = images,
-          audioMessages = audioMessages,
-          files = fileMessages,
-          onFirstToken = onFirstToken,
-          onDone = { onGenerateResponseDone(model) },
-          onError = { errorMessage ->
-            viewModel.handleError(
-              context = context,
-              task = task,
-              model = model,
-              errorMessage = errorMessage,
-              modelManagerViewModel = modelManagerViewModel,
-            )
-          },
-          allowThinking = task.allowCapability(ModelCapability.LLM_THINKING, model),
-        )
-
-        val activeSkills = getActiveSkills(text)
-        Log.d(
-          TAG,
-          "Analytics: generate_action, capability_name=${task.id}, active_skills=${activeSkills.joinToString(",")}, active_mcp_servers_count=$mcpCount, active_mcp_tools_count=$mcpToolsCount",
-        )
-        firebaseAnalytics?.logEvent(
-          GalleryEvent.GENERATE_ACTION.id,
-          Bundle().apply {
-            putString("capability_name", task.id)
-            putString("model_id", model.name)
-            putBoolean("has_image", images.isNotEmpty())
-            putInt("image_count", images.size)
-            putBoolean("has_audio", audioMessages.isNotEmpty())
-            putInt("audio_count", audioMessages.size)
-            putInt("active_skills_count", activeSkills.size)
-            putString("active_skills_list", activeSkills.joinToString(","))
-            putInt("active_mcp_servers_count", mcpCount)
-            putInt("active_mcp_tools_count", mcpToolsCount)
-          },
-        )
+      } else {
+        sendToChat(model, messages)
       }
     },
     onRunAgainClicked = { model, message ->
