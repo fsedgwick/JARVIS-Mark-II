@@ -245,3 +245,5 @@ Tablet checks include searching for a motor in portrait and landscape with the k
 ### Workshop snapping
 
 Drag a part with Snap on (the default). Faint guides mark the bench centre. Cyan guides through the moving part turn green within 10 dp of the bench centre or a stationary part’s projected centre on each axis. Near a top, bottom, left or right placement, the whole part snaps to the matching 3D bounding envelope and depth, using the same rules as voice placement. This is alignment assistance, without collision detection or permanent joints. Linked descendants move with their parent and are excluded as targets. Tap Snap or say “Turn off snapping” for free movement. Undo restores the pre-drag scene. Check on a tablet at different zoom levels and camera angles.
+
+Workshop Foam uses an estimated EVA density of 50 kg/m³. Real grades vary. Select Foam in Edit, or say “Add a foam cube” or “Make it out of EVA foam”. Material searches target EVA foam sheets.

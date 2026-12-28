@@ -123,9 +123,13 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
         }
         return null
     }
-    val materials = density.keys.joinToString("|") + "|aluminum"
+    val materials = density.keys.joinToString("|") + "|aluminum|eva foam"
     fun material(word: String) = density.keys.firstOrNull { it.equals(word,true) }
-        ?: if (word.equals("aluminum",true)) "Aluminium" else ""
+        ?: when (word.lowercase()) {
+            "aluminum" -> "Aluminium"
+            "eva foam" -> "Foam"
+            else -> ""
+        }
     val objects = shapes.joinToString("|") + "|servo motor|electric motor|dc motor|stepper motor|gripper|robotic arm|robot arm|triangular prism|box|ball|washer"
     fun shape(word: String) = when(word.lowercase()) {
         "robot arm","robotic arm" -> "Arm"

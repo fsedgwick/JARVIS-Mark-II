@@ -5,6 +5,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceDesignTest {
+    @Test fun foamVoiceWeightStorageAndShopping() {
+        val scene = Project().applyVoice("Add a foam cube")
+        assertEquals("Foam", scene.current?.material)
+        assertEquals(6.25f, scene.total, .001f)
+        val steel = scene.applyVoice("Make the cube steel")
+        assertTrue(steel.total > scene.total)
+        assertEquals(scene, steel.applyVoice("Make it out of EVA foam"))
+        val disk = ProjectLibrary(kotlin.io.path.createTempDirectory().resolve("foam.json").toFile())
+        disk.save("Lightweight", scene)
+        assertEquals(scene, disk.read()["Lightweight"])
+        val supply = scene.supplies(Market.AU).single()
+        assertTrue(supply.amazon.contains("EVA+foam+sheets"))
+        val hit = WebHit("EVA foam sheets", "$12.50", "https://www.amazon.com.au/dp/TEST")
+        assertEquals("$12.50", supply.price(hit))
+        assertNull(supply.price(hit.copy(title="Shaving foam")))
+    }
+
     @Test fun voiceEditsWithoutWaitingForPlaybackAndOnlyConfirmsAfterDiskWrite() = kotlinx.coroutines.runBlocking {
         val file = kotlin.io.path.createTempDirectory().resolve("scene.json").toFile()
         val disk = ProjectLibrary(file)

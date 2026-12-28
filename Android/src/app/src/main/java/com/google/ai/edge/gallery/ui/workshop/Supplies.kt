@@ -15,6 +15,7 @@ internal data class Supply(val material: String, val grams: Float, val market: M
         "PLA", "ABS" -> "$material filament 1kg"
         "Oak" -> "solid oak wood block"
         "Acrylic" -> "solid acrylic block"
+        "Foam" -> "EVA foam sheets"
         else -> "$material solid bar stock"
     }
     val encoded get() = URLEncoder.encode(query, "UTF-8")
@@ -25,6 +26,7 @@ internal data class Supply(val material: String, val grams: Float, val market: M
         val host = runCatching { URI(hit.url).host }.getOrNull() ?: return null
         if (host !in setOf(market.domain,"www.${market.domain}") || !hit.url.contains("/dp/")) return null
         if (!Regex("""(?i)\b$material\b""").containsMatchIn(hit.title)) return null
+        if (material == "Foam" && !Regex("""(?i)\bEVA\b""").containsMatchIn(hit.title)) return null
         if (material in listOf("PLA","ABS") && !Regex("""(?i)\b1\s*kg\b""").containsMatchIn(hit.title)) return null
         if (market == Market.AU && Regex("""(?i)(?:US|NZ|CA|HK|SG)\s*[$]|\bUSD\b""").containsMatchIn(hit.title+" "+hit.snippet)) return null
         val prices = Regex(Regex.escape(market.symbol) + """\s*[0-9]{1,4}\.[0-9]{2}\b""")

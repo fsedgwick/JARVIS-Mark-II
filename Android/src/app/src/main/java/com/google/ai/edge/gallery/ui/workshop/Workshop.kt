@@ -526,6 +526,7 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
         } else {
         val part = requireNotNull(p.current)
         Text("${part.name}   •   ${part.material}   •   ~${part.grams.fmt()} g", color=cyan)
+        if (part.material=="Foam") Text("EVA foam estimate • 50 kg/m³",color=cyan)
         if (part.ballast>0) Text("Includes ${part.ballast.fmt()} g virtual weight",color=cyan)
         Text(dimensions(part.width,part.height,part.depth),fontSize=13.sp)
         Row {
