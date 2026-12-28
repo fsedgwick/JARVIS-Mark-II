@@ -3,6 +3,8 @@ package com.google.ai.edge.gallery.ui.workshop
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +39,8 @@ internal class WorkshopState(
     private val scope: CoroutineScope,
     private val unlocked: () -> Boolean,
 ) {
+    var searchFocused by mutableStateOf(false)
+    var search by mutableStateOf("")
     var tool by mutableStateOf("Add")
     var transition by mutableStateOf<Transition?>(null)
     var visible by mutableStateOf(false)
@@ -104,7 +108,44 @@ internal class WorkshopState(
 
     fun listening() = guided && visible && unlocked()
 
+    var answer: suspend (String) -> String = { "" }
+    var thinking by mutableStateOf(false)
+    private var advice: Job? = null
+    private var exchange = ""
+
+    private fun cancelAdvice() {
+        advice?.cancel()
+        thinking=false
+    }
+
+    private fun ask(question: String, voice: Boolean) {
+        val scene=project
+        val title=name
+        val prompt=scene.questionPrompt(title,question,exchange)
+        thinking=true
+        message="Reviewing the current design…"
+        advice=scope.launch {
+            val response=try {
+                withTimeoutOrNull(45000) { answer(prompt) }.orEmpty().trim()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ""
+            }
+            ensureActive()
+            thinking=false
+            if (!visible || !unlocked()) return@launch
+            if (project!=scene || name!=title) {
+                message="The design changed. Ask again for the current version."
+                return@launch
+            }
+            exchange=question.take(200)+" "+response.take(400)
+            report(response.ifBlank { "I couldn't review this design. Please try again or name a part to edit." },voice)
+        }
+    }
+
     fun endSession() {
+        cancelAdvice()
+        exchange=""
         planning?.cancel()
         building=false
         guided=false
@@ -133,6 +174,7 @@ internal class WorkshopState(
             val fallback=result.parts.isEmpty()
             val next=if (fallback && !output.trim().equals("NONE",true)) draftFrom(suggestedParts(dialogue)).first else result
             if (next.parts.isEmpty()) return@launch report("I need a starting shape. Try saying add a cylinder.",voice)
+            exchange=""
             project=next
             previous=null
             saved=Project()
@@ -179,12 +221,28 @@ internal class WorkshopState(
         val command = if (visible && savedName.isNotEmpty()) {
             text.replace(Regex("(?i) (?:to|in|on) (?:the )?project " + Regex.escape(savedName) + "[.!?]*$"),"")
         } else text
-        val cleaned = if (visible) command.replace(
-            Regex("(?i) (?:to|in|on) (?:my|this|the|our|the current) (?:project|design|model)[.!?]*$"), ""
+        val cleaned = if (visible) command.trim().trimEnd('.', '!', '?', ',').replace(
+            Regex("(?i) (?:to|into|in|on) (?:(?:my|this|the|our|the current) )?(?:project|design|model|workshop|workspace|workbench|scene)(?: please)?$"), ""
         ) else command
-        val action = workshopCommand(cleaned, visible) ?: run {
-            if (!guided || !visible || !unlocked()) return false
-            report("Please name the part and the change, or say that's finished.",voice)
+        val action = workshopCommand(command,visible)
+            ?: cleaned.takeIf { it!=command }?.let { workshopCommand(it,true) }
+        if (visible && unlocked() && !building && confirm==null) {
+            project.partAnswer(command)?.let {
+                cancelAdvice()
+                report(it,voice)
+                return true
+            }
+        }
+        if (action==null) {
+            if (!visible) return false
+            if (!unlocked() || building) return true
+            cancelAdvice()
+            val calculation=com.google.ai.edge.gallery.ui.llmchat.arithmeticAnswer(text)
+            when {
+                confirm!=null -> report("Please confirm or cancel.",voice)
+                calculation!=null -> report(calculation,voice)
+                else -> ask(text,voice)
+            }
             return true
         }
         if (unlocked()) act(action, voice=voice)
@@ -193,6 +251,7 @@ internal class WorkshopState(
 
     fun act(action: WorkshopAction, approved: Boolean = false, voice: Boolean = false) {
         if (saving) return
+        cancelAdvice()
         if (action.verb=="finish") {
             endSession()
             confirm=null
@@ -326,31 +385,37 @@ internal fun Workshop(state: WorkshopState) {
     )) {
         Surface(color = ink, contentColor = Color.White, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("JARVIS  /  3D", color = cyan, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-                    if (state.guided) TextButton(onClick={ act("finish") }) { Text("Finish",color=cyan) }
-                    TextButton(onClick = { state.shopping = false; state.libraryOpen = !state.libraryOpen }) {
-                        Text(if (state.libraryOpen) "Bench" else "Projects", color = cyan)
+                // Keep the focused field mounted even when the soft keyboard reduces height.
+                val compact = state.searchFocused && WindowInsets.ime.getBottom(LocalDensity.current)>0
+                if (!compact) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("JARVIS  /  3D", color = cyan, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                        if (state.guided) TextButton(onClick={ act("finish") }) { Text("Finish",color=cyan) }
+                        TextButton(onClick = { state.shopping = false; state.libraryOpen = !state.libraryOpen }) {
+                            Text(if (state.libraryOpen) "Bench" else "Projects", color = cyan)
+                        }
+                        TextButton(onClick = { act("new") }) { Text("New", color = cyan) }
+                        TextButton(onClick = { act("close") }) { Text("Close", color = cyan) }
                     }
-                    TextButton(onClick = { act("new") }) { Text("New", color = cyan) }
-                    TextButton(onClick = { act("close") }) { Text("Close", color = cyan) }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(state.name, { state.name = it.take(48) }, Modifier.weight(1f),
-                        label = { Text("Project name") }, singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White, unfocusedLabelColor = cyan, focusedLabelColor = cyan))
-                    TextButton(onClick = { act("save", state.name) }, enabled = !state.saving) {
-                        Text(if (state.saving) "Saving…" else if (state.dirty) "Save •" else "Save", color = cyan)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(state.name, { state.name = it.take(48) }, Modifier.weight(1f),
+                            label = { Text("Project name") }, singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White, unfocusedLabelColor = cyan, focusedLabelColor = cyan))
+                        TextButton(onClick = { act("save", state.name) }, enabled = !state.saving) {
+                            Text(if (state.saving) "Saving…" else if (state.dirty) "Save •" else "Save", color = cyan)
+                        }
                     }
-                }
-                if (state.message.isNotBlank()) Text(state.message, color = cyan, fontSize = 13.sp)
-                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment=Alignment.CenterVertically) {
-                    if (!state.guided) TextButton(onClick={ act("guide") }) { Text("Guided edit",color=cyan) }
-                    TextButton(onClick={ act("undo") }) { Text("Undo",color=cyan) }
-                    TextButton(onClick={ act("balance") }) { Text("Balance",color=cyan) }
-                    TextButton(onClick={ act("shop") }) { Text("Buy materials",color=cyan) }
-                    Text("${state.project.extents}  •  ~${state.project.total.fmt()} g model",color=cyan)
+                    if (state.message.isNotBlank()) key(state.message) {
+                        Text(state.message, Modifier.heightIn(max=88.dp).verticalScroll(rememberScrollState()), color=cyan, fontSize=13.sp)
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment=Alignment.CenterVertically) {
+                        if (!state.guided) TextButton(onClick={ act("guide") }) { Text("Guided edit",color=cyan) }
+                        TextButton(onClick={ act("undo") }) { Text("Undo",color=cyan) }
+                        TextButton(onClick={ act("balance") }) { Text("Balance",color=cyan) }
+                        TextButton(onClick={ act("shop") }) { Text("Buy materials",color=cyan) }
+                        Text("${state.project.extents}  •  ~${state.project.total.fmt()} g model",color=cyan)
+                    }
                 }
                 if (state.shopping) {
                     Shopping(state, Modifier.weight(1f))
@@ -364,7 +429,7 @@ internal fun Workshop(state: WorkshopState) {
                     }
                 } else {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        if (maxWidth > maxHeight && maxWidth > 540.dp) {
+                        if (maxWidth >= 720.dp) {
                             Row {
                                 Viewport(state, Modifier.weight(1f).fillMaxHeight())
                                 Tools(state, Modifier.width(300.dp).fillMaxHeight())
@@ -394,11 +459,11 @@ internal fun Workshop(state: WorkshopState) {
 @Composable
 private fun Tools(state: WorkshopState, modifier: Modifier) {
     val p = state.project
-    var query by remember { mutableStateOf("") }
+    val query = state.search
     val tab = state.tool
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val scroll = rememberScrollState()
-    LaunchedEffect(tab) { scroll.scrollTo(0) }
+    LaunchedEffect(tab,query) { scroll.scrollTo(0) }
     Column(modifier.padding(horizontal = 8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             for (label in listOf("Add","Edit","Motion","Joints","Parts")) {
@@ -407,11 +472,15 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
                 }
             }
         }
-        Column(Modifier.verticalScroll(scroll)) {
-        if (tab=="Joints") JointControls(state) else if (tab=="Add") {
-            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,
+        if (tab=="Add") {
+            DisposableEffect(state) { onDispose { state.searchFocused=false } }
+            OutlinedTextField(query,{state.search=it},Modifier.fillMaxWidth()
+                .onFocusChanged { state.searchFocused=it.hasFocus },singleLine=true,
                 label={Text("Search parts",color=cyan)},placeholder={Text("motor, claw, wheel…")},
                 colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White))
+        }
+        Column(Modifier.verticalScroll(scroll)) {
+        if (tab=="Joints") JointControls(state) else if (tab=="Add") {
             val results = remember(query) { searchParts(query) }
             if (results.isEmpty()) Text("No matches • Try a shape or mechanism")
             for (row in results.chunked(3)) {
@@ -419,7 +488,7 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
                     row.forEach { shape ->
                         TextButton(modifier=Modifier.weight(1f),onClick={
                             state.act(WorkshopAction("add",shape))
-                            query=""
+                            state.search=""
                             focus.clearFocus()
                         }) { Text(shape,color=cyan) }
                     }
@@ -526,7 +595,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
     var dragging by remember { mutableStateOf(false) }
     var overBin by remember { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xff081d30))) {
-        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Drag a part to move it, drag space to orbit, pinch to zoom." }
+        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Drag corners to resize, circle to rotate, part to move, space to orbit, pinch to zoom." }
             .pointerInput(state) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -534,6 +603,8 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                     if (state.running) { state.running=false; return@awaitEachGesture }
                     val start = state.project
                     val scale = minOf(size.width, size.height)*start.zoom/5f
+                    val handles=latestFaces.handles(start.selected,Offset(size.width/2f,size.height/2f),scale,density)
+                    val grip=handles?.hit(down.position,21.dp.toPx())
                     val hit = latestFaces.lastOrNull {
                         it.contains((down.position.x-size.width/2f)/scale,(down.position.y-size.height/2f)/scale)
                     }?.index ?: -1
@@ -550,14 +621,16 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                             val delta = touch-down.position
                             if (orbit || delta.getDistance() > viewConfiguration.touchSlop) moved = true
                             if (moved && event.changes.any { it.pressed }) {
-                                if (!orbit && hit >= 0) {
+                                if (!orbit && handles!=null && grip!=null) {
+                                    state.project=start.change { handles.transform(it,grip,delta) }
+                                } else if (!orbit && hit >= 0) {
                                     dragging = true
                                     overBin = touch.x in size.width-bin..size.width.toFloat() && touch.y in 0f..bin
                                     state.project = start.copy(selected=hit).change {
                                         it.drag(delta.x/scale,delta.y/scale,start.yaw,start.pitch)
                                     }.follow(start)
                                 } else {
-                                    if (dragging) state.project = start
+                                    if (dragging || (grip!=null && state.project.parts!=start.parts)) state.project = start
                                     dragging = false
                                     overBin = false
                                     val old = state.project
@@ -569,7 +642,12 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                                 event.changes.forEach { it.consume() }
                             }
                         } while (event.changes.any { it.pressed })
-                        if (!moved) {
+                        if (grip!=null && !orbit) {
+                            if (state.project.parts!=start.parts) {
+                                state.previous=start
+                                state.message=if (grip==handles?.rotate) "Part rotated" else "Part resized"
+                            }
+                        } else if (!moved) {
                             state.project = start.copy(selected=hit)
                             if (hit>=0 && state.tool!="Motion") state.tool="Edit"
                         }
@@ -638,12 +716,33 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 Text(if (overBin) "Drop" else "🗑 Bin", color=Color.White)
             }
         }
+        if (!state.running && !dragging && p.current!=null) {
+            Canvas(Modifier.fillMaxSize()) {
+                val handles=faces.handles(p.selected,center,size.minDimension*p.zoom/5,density) ?: return@Canvas
+                val corners=handles.corners
+                for (i in corners.indices) {
+                    drawLine(cyan.copy(alpha=.8f),corners[i],corners[(i+1)%4],1.dp.toPx())
+                }
+                val y=if (handles.rotate.y<handles.center.y) corners.first().y else corners.last().y
+                drawLine(cyan,Offset(handles.center.x,y),handles.rotate,1.5.dp.toPx())
+                for (corner in corners) {
+                    val radius=8.dp.toPx()
+                    val topLeft=corner-Offset(radius,radius)
+                    val box=androidx.compose.ui.geometry.Size(2*radius,2*radius)
+                    drawRect(ink,topLeft,box)
+                    drawRect(cyan,topLeft,box,style=Stroke(2.dp.toPx()))
+                }
+                drawCircle(ink,12.dp.toPx(),handles.rotate)
+                drawCircle(cyan,12.dp.toPx(),handles.rotate,style=Stroke(2.dp.toPx()))
+                drawCircle(Color.White,3.dp.toPx(),handles.rotate)
+            }
+        }
         if (p.parts.isEmpty()) {
             TextButton(onClick = { state.act(WorkshopAction("add","Arm")) }, modifier = Modifier.align(Alignment.Center)) {
                 Text("+  Build a robotic arm", color = cyan)
             }
         }
-        Text(if (dragging) "Drop in bin to remove" else "${p.parts.size} parts • ${(p.zoom*100).toInt()}% • Gold dot = centre of mass", Modifier.align(Alignment.BottomStart).padding(12.dp),
+        Text(if (dragging) "Drop in bin to remove" else if (p.current!=null && !state.running) "Corners resize • Circle rotates" else "${p.parts.size} parts • ${(p.zoom*100).toInt()}% • Gold dot = centre of mass", Modifier.align(Alignment.BottomStart).padding(12.dp),
             color = cyan, fontSize = 11.sp)
     }
 }

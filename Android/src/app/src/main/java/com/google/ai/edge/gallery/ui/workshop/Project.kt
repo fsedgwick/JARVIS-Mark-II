@@ -105,9 +105,9 @@ internal data class WorkshopAction(
 )
 
 internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
-    val text = input.trim().trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
-        .replaceFirst(Regex("(?i)^(?:(?:hey |okay )?jarvis[, ]+)?(?:(?:okay|ok|please|now|then|can you|could you|and)[, ]+)*"), "")
-        .replaceFirst(Regex("(?i)[,. ]+(?:make sure .*evenly|evenly|centred|centered|please)$"), "")
+    val text = input.trim().trimStart(',', '.', ':', '!', '?', '–', '-', ' ').trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
+        .replaceFirst(Regex("(?i)^(?:(?:hey |okay )?jarvis[, ]+)?(?:(?:okay|ok|please|now|then|can you|could you|would you|i want you to|go ahead and|and)[, ]+)*"), "")
+        .replaceFirst(Regex("(?i)[,. ]+(?:make sure .*evenly|evenly|centred|centered|please|for me|right now)$"), "")
     guidedCommand(text.lowercase(), open)?.let { return it }
     fun groups(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues
     fun match(pattern: String) = groups(pattern)?.last()
@@ -145,7 +145,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
         "under","below" -> "bottom"
         else -> word.lowercase()
     }
-    groups("(?:create|make|add|build|put|place|generate) (?:a |an )?(?:3d )?(?:model of (?:a |an )?)?(?:($materials) )?($objects)(?: $relation)?")?.let {
+    groups("(?:create|make|add|insert|build|put|place|generate) (?:me )?(?:a |an |the |another |one )?(?:3d )?(?:model of (?:a |an )?)?(?:($materials) )?($objects)(?: $relation)?")?.let {
         return WorkshopAction("add",shape(it[2]),it[4].ifBlank { "it" },axis(it[3]),material=material(it[1]))
     }
     if (!open) return null
@@ -183,7 +183,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     if (match("show (?:my |saved )?projects") != null) return WorkshopAction("projects")
     if (match("(?:back to|show) (?:the )?(?:bench|workshop|design)") != null) return WorkshopAction("show")
     if (match("reset (?:the )?view") != null) return WorkshopAction("reset")
-    if (match("close (?:the )?workshop") != null) return WorkshopAction("close")
+    if (match("close (?:the )?(?:workshop|workspace|workbench)") != null) return WorkshopAction("close")
     if (match("new project") != null) return WorkshopAction("new")
     if (match("confirm(?: replace| overwrite| discard)?") != null) return WorkshopAction("confirm")
     if (match("cancel") != null) return WorkshopAction("cancel")

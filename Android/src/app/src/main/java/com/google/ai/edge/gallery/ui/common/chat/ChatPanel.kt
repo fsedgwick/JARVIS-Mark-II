@@ -194,6 +194,9 @@ fun ChatPanel(
                             it.content.substringBefore("\n\n[").take(600)
                     }
             }
+            workshop.answer = { prompt ->
+                com.google.ai.edge.gallery.ui.workshop.workshopInference(selectedModel,prompt)
+            }
             workshop.plan = { history ->
                 com.google.ai.edge.gallery.ui.workshop.planDraft(selectedModel,history)
             }
@@ -727,7 +730,7 @@ fun ChatPanel(
             endGuidance = { workshop?.endSession() },
             assistantBusy = {
                 val live = viewModel.uiState.value
-                workshop?.building==true || live.inProgress ||
+                workshop?.building==true || workshop?.thinking==true || live.inProgress ||
                 live.isResettingSession ||
                 live.preparing ||
                 selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized
