@@ -443,25 +443,28 @@ open class LlmChatViewModelBase(
             }
           }
 
-        val search = if (
+        val plainChat = (
           currentTaskId == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
           attachments.isEmpty() && files.isEmpty()
-        ) {
+        )
+        val calculation = if (plainChat) arithmeticAnswer(normalizedInput) else null
+        val search = if (plainChat && calculation == null) {
           val prior = uiState.value.messagesByModel[model.name].orEmpty().asReversed()
             .filterIsInstance<ChatMessageText>().filter { it.side == ChatSide.USER }.getOrNull(1)
           JarvisWeb.query(normalizedInput, prior?.content)
         } else null
-        val historical = search?.let { JarvisWeb.historicalAnswer(it) }
-        if (historical != null && isCurrentTurn() && !turnStopped.get()) {
+        val direct = calculation ?: search?.let { JarvisWeb.historicalAnswer(it) }
+        if (direct != null) {
+          if (!isCurrentTurn() || turnStopped.get()) return@launch
           removeTrailingLoadingMessage(model = model)
           val answer = ChatMessageText(
-            content = historical + "\n\n[Reference: FIFA tournament archive](https://www.fifa.com/en/tournaments/mens/worldcup)",
+            content = calculation ?: direct + "\n\n[Reference: FIFA tournament archive](https://www.fifa.com/en/tournaments/mens/worldcup)",
             side = ChatSide.AGENT,
           )
           addMessage(model = model, message = answer)
           setPreparing(false)
           onFirstToken(model)
-          speechUpdates.emit(CompletedReply(model.name, answer.id, historical))
+          speechUpdates.emit(CompletedReply(model.name, answer.id, direct))
           persistCurrentSession(model = model, taskId = currentTaskId)
           if (isCurrentTurn()) setInProgress(false)
           onDone()

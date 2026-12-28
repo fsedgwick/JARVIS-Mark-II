@@ -229,3 +229,12 @@ internal fun Part.drag(dx: Float, dy: Float, yaw: Float, pitch: Float): Part {
         y=(y-dy*cos(b)).coerceIn(-7f,7f),
         z=(z+dx*sin(a)+dy*sin(b)*cos(a)).coerceIn(-7f,7f))
 }
+
+// Resolve common questions directly from the scene instead of estimating individual parts from totals.
+internal fun Project.partAnswer(question: String): String? {
+    val text=question.lowercase().trim(' ',',','.','?','!')
+    val label=Regex("""(?:how much does (?:the )?(.+) weigh|how (?:heavy|wide|tall|deep) is (?:the )?(.+)|what (?:is|are) the (?:weight|size|dimensions|measurements|material) of (?:the )?(.+))""")
+        .matchEntire(text)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() } ?: return null
+    val part=parts.getOrNull(locate(label)) ?: return null
+    return "${part.name} is ${part.material}, ${dimensions(part.width,part.height,part.depth)}, about ${part.grams.fmt()} grams."
+}
