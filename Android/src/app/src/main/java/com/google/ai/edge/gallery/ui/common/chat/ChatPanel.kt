@@ -186,13 +186,9 @@ fun ChatPanel(
     if (workshop != null) {
         androidx.compose.runtime.SideEffect {
             workshop.history = {
-                viewModel.uiState.value.messagesByModel[selectedModel.name].orEmpty()
-                    .filterIsInstance<ChatMessageText>()
-                    .filter { it.side == ChatSide.USER || it.side == ChatSide.AGENT }
-                    .takeLast(10).map {
-                        (if (it.side==ChatSide.USER) "User: " else "Assistant: ") +
-                            it.content.substringBefore("\n\n[").take(600)
-                    }
+                com.google.ai.edge.gallery.ui.workshop.draftHistory(
+                    viewModel.uiState.value.messagesByModel[selectedModel.name].orEmpty()
+                )
             }
             workshop.answer = { prompt ->
                 com.google.ai.edge.gallery.ui.workshop.workshopInference(selectedModel,prompt)

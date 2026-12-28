@@ -3,7 +3,42 @@ package com.google.ai.edge.gallery.ui.workshop
 import com.google.ai.edge.gallery.data.Model
 import com.google.ai.edge.gallery.runtime.EXTRA_CONTEXT_MAX_OUTPUT_TOKENS
 import com.google.ai.edge.gallery.ui.llmchat.LlmChatModelHelper
+import com.google.ai.edge.gallery.ui.common.chat.ChatMessage
+import com.google.ai.edge.gallery.ui.common.chat.ChatMessageText
+import com.google.ai.edge.gallery.ui.common.chat.ChatSide
 import kotlinx.coroutines.*
+
+private const val HISTORY_LIMIT = 40
+private const val HISTORY_CHARS = 6000
+
+internal fun draftHistory(messages: List<ChatMessage>): List<String> {
+    val lines = messages.asReversed().asSequence()
+        .filterIsInstance<ChatMessageText>()
+        .filter { it.side == ChatSide.USER || it.side == ChatSide.AGENT }
+        .mapNotNull {
+            val text = it.content.substringBefore("\n\n[").trim()
+            if (text.isBlank()) null
+            else (if (it.side == ChatSide.USER) "User: " else "Assistant: ") to text
+        }
+        .take(HISTORY_LIMIT).toList().asReversed()
+    if (lines.isEmpty()) return emptyList()
+
+    // Reserve a share for every turn. Short turns leave room for newer corrections.
+    val available = HISTORY_CHARS - lines.sumOf { it.first.length } - (lines.size - 1)
+    val limits = lines.map { minOf(it.second.length, available / lines.size, 600) }.toMutableList()
+    var spare = available - limits.sum()
+    for (i in lines.indices.reversed()) {
+        val extra = minOf(spare, minOf(600, lines[i].second.length) - limits[i])
+        limits[i] += extra
+        spare -= extra
+    }
+    return lines.mapIndexed { i, (speaker, text) ->
+        val limit = limits[i]
+        val tail = limit / 3
+        speaker + if (text.length <= limit) text
+            else text.take(limit - tail - 3) + " … " + text.takeLast(tail)
+    }
+}
 
 internal suspend fun planDraft(model: Model, history: List<String>): String {
     val prompt = """
