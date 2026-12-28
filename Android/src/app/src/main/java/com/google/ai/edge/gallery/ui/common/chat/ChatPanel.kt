@@ -137,6 +137,8 @@ import com.google.ai.edge.gallery.ui.theme.customColors
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -183,6 +185,27 @@ fun ChatPanel(
     val isJarvisChat = task.id == BuiltInTaskId.LLM_CHAT
     val workshop = if (isJarvisChat) com.google.ai.edge.gallery.ui.workshop.rememberWorkshop() else null
 
+    if (workshop != null) {
+        androidx.compose.runtime.SideEffect {
+            workshop.awaitSpeech = {
+                if (ttsController == null) true else {
+                    val end = kotlinx.coroutines.withTimeoutOrNull(15000) {
+                        ttsController.playbackState.first {
+                            it != TtsPlaybackState.PLAYING && it != TtsPlaybackState.PAUSED
+                        }
+                    }
+                    end != TtsPlaybackState.STOPPED && end != null
+                }
+            }
+            workshop.speak = { text ->
+                if (ttsController?.isAvailable == true && modelManagerViewModel.ttsSettingsUiState.value.autoPlayTts) {
+                    val id = "bench-" + java.util.UUID.randomUUID()
+                    ttsController.streamAutoPlay(id, text, isDone = true)
+                    ttsController.activeMessageId.value == id
+                } else false
+            }
+        }
+    }
     val messages =
         uiState.messagesByModel[selectedModel.name] ?: listOf()
 
@@ -708,7 +731,7 @@ fun ChatPanel(
                 selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized
             },
             onQuestion = { question ->
-                if (workshop?.command(question) != true) onSendMessage(
+                if (workshop?.command(question, voice = true) != true) onSendMessage(
                     selectedModel,
                     listOf(
                         ChatMessageText(

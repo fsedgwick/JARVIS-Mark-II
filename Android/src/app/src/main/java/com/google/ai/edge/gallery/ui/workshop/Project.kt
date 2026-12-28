@@ -12,6 +12,7 @@ internal data class Part(
     val x: Float = 0f, val y: Float = 0f, val z: Float = 0f,
     val width: Float = 1f, val height: Float = 1f, val depth: Float = 1f,
     val colour: String = "cyan",
+    val material: String = "PLA",
 )
 
 internal val colours = linkedMapOf(
@@ -40,7 +41,7 @@ internal data class Project(
         if (i == selected) edit(p) else p
     })
     fun add(shape: String): Project {
-        val items = if (shape == "Arm") arm() else listOf(Part(shape, shape))
+        val items = components(shape)
         if (items.size + parts.size > 32) return this
         val offset = if (parts.isEmpty()) 0f else (parts.maxOf { it.x + it.width / 2 } + .65f).coerceAtMost(5f)
         val extra = items.map { part ->
@@ -76,24 +77,89 @@ internal class ProjectLibrary(private val file: File) {
     }
 }
 
-internal data class WorkshopAction(val verb: String, val value: String = "")
+internal data class WorkshopAction(
+    val verb: String, val value: String = "", val target: String = "it",
+    val direction: String = "", val amount: Float = 0f, val material: String = ""
+)
 
 internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     val text = input.trim().trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
-        .replaceFirst(Regex("(?i)^(?:hey )?jarvis[, ]+"), "")
-    fun match(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues?.last()
+        .replaceFirst(Regex("(?i)^(?:(?:hey |okay )?jarvis[, ]+)?(?:(?:okay|ok|please|now|then|can you|could you|and)[, ]+)*"), "")
+        .replaceFirst(Regex("(?i)[,. ]+(?:make sure .*evenly|evenly|centred|centered|please)$"), "")
+    fun groups(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues
+    fun match(pattern: String) = groups(pattern)?.last()
     if (match("open (?:the |jarvis )?(?:3d )?(?:workshop|workbench|workspace)") != null) return WorkshopAction("show")
     match("open project (.+)")?.let { return WorkshopAction("open", it) }
-    match("(?:create|make|add) (?:a |an )?(?:3d )?(?:model of (?:a |an )?)?(cube|sphere|cylinder|robotic arm|robot arm)")?.let {
-        return WorkshopAction("add", if (it.endsWith("arm", true)) "Arm" else it.lowercase().replaceFirstChar(Char::uppercase))
+    // A compound build is atomic. Each clause must be a known local edit.
+    if (text.contains(Regex("(?i) (?:and )?then "))) {
+        val clauses = text.split(Regex("(?i)[,;]? (?:and )?then "))
+        if (clauses.size in 2..10 && clauses.all {
+            workshopCommand(it,true)?.verb in setOf("add","size","place","move","colour","material","select")
+        } && (open || workshopCommand(clauses.first(),false)?.verb == "add")) {
+            return WorkshopAction("sequence",text)
+        }
+        return null
+    }
+    val materials = density.keys.joinToString("|") + "|aluminum"
+    fun material(word: String) = density.keys.firstOrNull { it.equals(word,true) }
+        ?: if (word.equals("aluminum",true)) "Aluminium" else ""
+    val objects = shapes.joinToString("|") + "|robotic arm|robot arm|triangular prism|box|ball|washer"
+    fun shape(word: String) = when(word.lowercase()) {
+        "robot arm","robotic arm" -> "Arm"
+        "box" -> "Cube"
+        "ball" -> "Sphere"
+        "triangular prism" -> "Triangle"
+        "washer" -> "Ring"
+        else -> word.lowercase().replaceFirstChar(Char::uppercase)
+    }
+    val relation = "(?:on |to |at )?(?:the )?(top|bottom|above|below|under|left|right)(?: of)? (?:the )?(.+)"
+    fun axis(word: String) = when(word.lowercase()) {
+        "above" -> "top"
+        "under","below" -> "bottom"
+        else -> word.lowercase()
+    }
+    groups("(?:create|make|add|build|put|place|generate) (?:a |an )?(?:3d )?(?:model of (?:a |an )?)?(?:($materials) )?($objects)(?: $relation)?")?.let {
+        return WorkshopAction("add",shape(it[2]),it[4].ifBlank { "it" },axis(it[3]),material=material(it[1]))
     }
     if (!open) return null
-    match("save (?:this |it )?as (?:project )?(.+)")?.let { return WorkshopAction("save", it) }
+    match("save (?:this |it |the project )?as (?:project )?(.+)")?.let { return WorkshopAction("save", it) }
+    if (match("save(?: it| project)?") != null) return WorkshopAction("save")
     match("select (?:the )?(.+)")?.let { return WorkshopAction("select", it) }
-    match("rotate(?: it)? (-?[0-9]{1,3})(?: degrees|°)?")?.let { return WorkshopAction("rotate", it) }
+    match("rotate(?: it)? (?:by )?(-?[0-9]{1,3})(?: degrees|°)?")?.let { return WorkshopAction("rotate", it) }
     match("make (?:it |this |the selected part )?(${colours.keys.joinToString("|")})")?.let {
         return WorkshopAction("colour", it.lowercase())
     }
+    groups("(?:paint|make|colour|color) (?:the )?(.+?) (${colours.keys.joinToString("|")})")?.let {
+        return WorkshopAction("colour",it[2].lowercase(),it[1])
+    }
     match("make (?:the )?(.+) twice as wide")?.let { return WorkshopAction("widen", it) }
+    groups("(?:make|change|set) (?:the )?(.+?) (?:out of |to |from |of )?($materials)")?.let {
+        return WorkshopAction("material",material(it[2]),if (it[1].equals("material",true)) "it" else it[1])
+    }
+    val number = "([0-9]+[.]?[0-9]*) *(mm|cm|millimetres?|millimeters?|centimetres?|centimeters?)"
+    fun mm(value: String, unit: String) = value.toFloat() * if (unit.startsWith("c",true)) 10 else 1
+    groups("(?:make|set) (?:the )?(.+?) $number (wide|tall|high|deep|in diameter)")?.let {
+        return WorkshopAction("size",it[4].lowercase(),it[1],amount=mm(it[2],it[3]))
+    }
+    groups("move (?:the )?(.+?) (up|down|left|right|forward|back) (?:by )?$number")?.let {
+        return WorkshopAction("move",it[2].lowercase(),it[1],amount=mm(it[3],it[4]))
+    }
+    groups("(?:move|put|place) (?:the )?(.+?) $relation")?.let {
+        return WorkshopAction("place",it[1],it[3],axis(it[2]))
+    }
+    match("(?:delete|remove) (?:the )?(.+)")?.let { return WorkshopAction("delete",target=it) }
+    if (match("undo(?: that| last change)?") != null) return WorkshopAction("undo")
+    if (match("show (?:my |saved )?projects") != null) return WorkshopAction("projects")
+    if (match("(?:back to|show) (?:the )?(?:bench|workshop|design)") != null) return WorkshopAction("show")
+    if (match("reset (?:the )?view") != null) return WorkshopAction("reset")
+    if (match("close (?:the )?workshop") != null) return WorkshopAction("close")
+    if (match("new project") != null) return WorkshopAction("new")
+    if (match("confirm(?: replace| overwrite| discard)?") != null) return WorkshopAction("confirm")
+    if (match("cancel") != null) return WorkshopAction("cancel")
+    if (match(".*\\b(?:buy|prices?|costs?|amazon|find these materials|shopping list)\\b.*") != null) return WorkshopAction("shop")
+    if (match(".*\\b(?:balance|gravity|centre of mass|center of mass)\\b.*") != null)
+        return WorkshopAction(if (match(".*\\b(?:balance|centre it|center it)\\b.*") != null) "balance" else "measure")
+    if (match(".*\\b(?:weight|weigh|heavy|dimensions|measurements|size)\\b.*") != null)
+        return WorkshopAction("measure")
     return null
 }
