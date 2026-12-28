@@ -3,6 +3,16 @@ package com.google.ai.edge.gallery.ui.workshop
 import kotlin.math.*
 
 internal val catalogue = linkedMapOf(
+    "Gear" to "cog toothed wheel transmission",
+    "Sprocket" to "chain gear drive",
+    "Pulley" to "belt drive wheel",
+    "Flywheel" to "rotating disc inertia",
+    "Piston" to "linear actuator pump ram",
+    "Spool" to "reel cable drum",
+    "Nut" to "hex fastener bolt",
+    "Pipe" to "tube plumbing hollow",
+    "Flange" to "pipe fitting mount",
+    "Battery" to "power cell pack",
     "Motor" to "electric dc motor rotary shaft actuator",
     "Servo" to "servo motor robotic arm joint actuator",
     "Stepper" to "stepper motor electric shaft drive",
@@ -41,24 +51,6 @@ private fun typo(a: String,b: String): Boolean {
     }
 }
 
-internal fun hardware(shape: String): List<Part> = when(shape) {
-    "Motor","Stepper","Servo" -> listOf(
-        Part(shape, if (shape=="Motor") "Cylinder" else "Cube",width=1f,height=.95f,depth=1f,colour="blue"),
-        Part("Shaft","Cylinder",y=.68f,width=.22f,height=.41f,depth=.22f,colour="silver",material="Steel"),
-        Part("Horn",x=.28f,y=.95f,width=.8f,height=.13f,depth=.18f,colour="gold"))
-    "Claw" -> arm().takeLast(3).map { it.copy(x=it.x-1.33f,y=it.y-.38f) }
-    "Axle" -> listOf(Part(shape,"Cylinder",width=.24f,height=2f,depth=.24f,material="Steel"))
-    "Bearing","Wheel" -> listOf(Part(shape,"Ring",height=.35f,colour="silver"),
-        Part("Hub","Ring",width=.6f,height=.4f,depth=.6f,colour="gold"))
-    "Fan" -> listOf(Part(shape,"Cylinder",height=.38f,width=.55f,depth=.55f),
-        Part("Rotor",y=.25f,width=2.4f,height=.12f,depth=.24f,colour="silver"),
-        Part("Blade",y=.25f,width=.24f,height=.12f,depth=2.4f,colour="gold"))
-    "Bracket" -> listOf(Part(shape,height=.15f),Part("Upright",x=-.425f,y=.575f,width=.15f))
-    "Bolt" -> listOf(Part(shape,"Cylinder",width=.3f,depth=.3f,material="Steel"),
-        Part("Head","Cylinder",y=.6f,height=.2f,width=.6f,depth=.6f,material="Steel"))
-    else -> listOf(Part(shape,shape))
-}
-
 // Apply pitch, roll then yaw in the same order for mesh vertices and joint offsets.
 internal class Rotation(x: Float,y: Float,z: Float) {
     private val cx=cos(x*PI/180).toFloat()
@@ -85,13 +77,13 @@ internal fun Part.role() = name.replace(Regex(" [0-9]+$"),"")
 internal fun Part.group() = kit.ifEmpty {
     if (role() in armNames) "Arm"+name.removePrefix(role()) else name
 }
-internal val drives = listOf("Motor","Stepper","Servo","Fan")
+internal val drives = listOf("Motor","Stepper","Servo","Fan","Piston","Claw")
 
 internal fun Project.joint(action: WorkshopAction): Pair<Project,String> {
     val verb=action.verb
     val root = when(verb) {
-        "grip" -> listOf("Wrist")
-        "drive" -> drives
+        "grip" -> listOf("Wrist","Claw")
+        "drive" -> drives - listOf("Claw","Piston")
         else -> listOf("Elbow")
     }
     val candidates=parts.filter { it.role() in root }
@@ -99,6 +91,14 @@ internal fun Project.joint(action: WorkshopAction): Pair<Project,String> {
         ?: return this to if (candidates.isEmpty()) "Add the assembly first." else "Select the assembly first."
     val group=parts.filter { it.group()==pivot.group() }
     val angle=action.amount
+    if (pivot.shape in drives) {
+        val position=when {
+            verb=="grip" -> if(action.value=="close") 1f else 0f
+            pivot.shape=="Servo" -> (pivot.output+angle).coerceIn(-90f,90f)
+            else -> (pivot.output+angle)%360
+        }
+        return copy(parts=parts.map { if(it==pivot) it.copy(output=position) else it }) to "Updated ${pivot.name}."
+    }
     val yaw=pivot.ry
     val result = when(verb) {
         "grip" -> {
@@ -176,7 +176,7 @@ internal data class Transition(val from: Project, val to: Project, val action: W
         return to.copy(yaw=mix(from.yaw,to.yaw),pitch=mix(from.pitch,to.pitch),zoom=mix(from.zoom,to.zoom),
             parts=from.parts.zip(to.parts) { a,b ->
                 if (a==b) a else b.copy(x=mix(a.x,b.x),y=mix(a.y,b.y),z=mix(a.z,b.z),
-                    rx=mix(a.rx,b.rx),ry=mix(a.ry,b.ry),rz=mix(a.rz,b.rz),
+                    output=mix(a.output,b.output),rx=mix(a.rx,b.rx),ry=mix(a.ry,b.ry),rz=mix(a.rz,b.rz),
                     width=mix(a.width,b.width),height=mix(a.height,b.height),depth=mix(a.depth,b.depth))
             })
     }

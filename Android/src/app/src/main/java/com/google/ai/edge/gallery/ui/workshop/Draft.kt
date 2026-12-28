@@ -68,6 +68,7 @@ internal fun Project.questionPrompt(title: String, question: String, previous: S
     if (parts.isNotEmpty()) appendLine(measurement())
     appendLine("Parts: width × height × depth, position XYZ in mm, rotation XYZ in degrees, mass in grams.")
     for (p in parts) {
+        p.carving?.let { appendLine("${p.name}: ${it.cuts.size} cuts, ${(100*it.solid.remaining).fmt()}% of stock remains.") }
         appendLine("${p.name} (${p.shape}) ${p.colour} ${p.material} ${dimensions(p.width,p.height,p.depth)} " +
             "at ${dimensions(p.x,p.y,p.z)} rotation ${p.rx},${p.ry},${p.rz} mass ${p.grams.fmt()} incl. ${p.ballast.fmt()} virtual.")
     }

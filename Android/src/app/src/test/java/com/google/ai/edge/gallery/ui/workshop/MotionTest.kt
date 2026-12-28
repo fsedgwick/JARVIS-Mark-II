@@ -67,6 +67,15 @@ class MotionTest {
         }
         val m=Project().say("add a servo motor")
         val rotated=m.say("turn the motor 90 degrees")
+        assertEquals(1,m.parts.size)
+        assertEquals(m.current!!.copy(output=90f),rotated.current)
+        assertNotEquals(m.faces(),rotated.faces())
+    }
+
+    @Test fun previouslySavedServoKitsStillMove() {
+        val m=Project(listOf(Part("Servo",kit="Servo#1"),Part("Shaft","Cylinder",kit="Servo#1"),
+            Part("Horn",x=.28f,kit="Servo#1")),selected=0)
+        val rotated=m.say("turn the motor 90 degrees")
         assertEquals(m.current,rotated.current)
         assertNotEquals(m.part("Horn").z,rotated.part("Horn").z)
     }

@@ -247,3 +247,25 @@ Tablet checks include searching for a motor in portrait and landscape with the k
 Drag a part with Snap on (the default). Faint guides mark the bench centre. Cyan guides through the moving part turn green within 10 dp of the bench centre or a stationary part’s projected centre on each axis. Near a top, bottom, left or right placement, the whole part snaps to the matching 3D bounding envelope and depth, using the same rules as voice placement. This is alignment assistance, without collision detection or permanent joints. Linked descendants move with their parent and are excluded as targets. Tap Snap or say “Turn off snapping” for free movement. Undo restores the pre-drag scene. Check on a tablet at different zoom levels and camera angles.
 
 Workshop Foam uses an estimated EVA density of 50 kg/m³. Real grades vary. Select Foam in Edit, or say “Add a foam cube” or “Make it out of EVA foam”. Material searches target EVA foam sheets.
+
+### Single hardware components and simulation
+
+New mechanical hardware uses one selectable part per component, with internal geometry and an optional output position. Existing saved kits keep their individual pieces. Arm, table, tower, rocket and bridge remain editable multi-part templates. The ten additional catalogue entries are Gear, Sprocket, Pulley, Flywheel, Piston, Spool, Nut, Pipe, Flange and Battery.
+
+Add a motor and a wheel. Say “Connect the wheel to the motor” or select the wheel and choose Joints → Mount on Motor. Run simulation previews linked motion, rotating shafts, servo sweeps, stepped rotation, fans, claw movement, pistons and arm lifts. Passive parts require a drive or moving joint. Motor shafts use local Y, so rotate the housing to orient them. Stop restores the editing pose. This preview does not solve collisions, automatic gear meshing, electrical circuits or load capacity.
+
+Weight sets optional minimum and maximum grams saved per project. “Set target weight between 100 and 200 grams” and “Run simulation” work by voice. Weight warnings compare estimated mass including virtual weight with that range. Hardware uses approximate fill fractions and the selected material density, not manufacturer specifications. Verify actual masses and motor ratings independently.
+
+### Paint, carving and supplies
+
+Tools → Cursor restores standard selection. Paint applies a named colour or a mixed 24-bit RGB colour to a tapped part. Hardware retains contrasting details. Crater offers dents and through holes on Cube, Cylinder, Ring, Sphere, Cone, Pyramid and Triangle. Rotate the view to choose the nearest local axis for through holes. The first cut converts the solid into an approximate 32 × 32 × 32 cell representation. Narrow features can disappear. Up to 32 cuts per part are stored as relative coordinates and scale with the part. Undo reverses the last edit. Clear selected cuts restores the uncut shape. The weight estimate uses the fraction of occupied cells remaining and updates the centre of mass. Hardware is protected from cutting.
+
+Buy parts lists material-specific raw stock cutting and hole-making suggestions with Amazon and Australian Bunnings search links. Links are searches, not endorsements or confirmed stock. Cost estimates use finished material mass and exclude waste and tooling. Rubber defaults to 1.1 g/cm³. Other material densities are also estimates.
+
+### Simulation checks and drawn grooves
+
+Power configures example or user-entered ratings per device. A single battery supplies Auto devices in parallel. With multiple batteries choose a source per drive. Without batteries Auto assumes rated voltage. Run simulation estimates peak gravity torque and half-second spin-up inertia for linked loads, approximating inertia by boxes. The simplified DC model uses linear speed/torque and current curves for powered motors, fans, steppers and servos. Preview speed responds to load and voltage. Stalls, overvoltage, disabled devices and battery overcurrent can stop outputs. Runtime assumes constant demand and ideal capacity. Playback pauses at the first predicted battery depletion. These estimates exclude friction, winding dynamics, driver control, thermal behaviour and voltage sag. They cannot validate electrical safety or real hardware ratings.
+
+Rotated bounding boxes are checked at startup and approximately every 50 ms during playback. New potential collisions pause the preview. Touching faces are allowed and parts within one legacy kit are excluded. Fast motion may be missed and openings or hollow parts may trigger false positives. There is no impact response or automatic gear meshing.
+
+Drag Crater across one surface to draw a curved groove in Dent mode or a continuous slot in Through hole mode. One gesture consumes one cut and one Undo step. Hardware housings now use the same approximate grid. Moving internals keep their geometry. The grid approximates remaining mass and visual details. No physical fabrication or modification of powered components is implied.

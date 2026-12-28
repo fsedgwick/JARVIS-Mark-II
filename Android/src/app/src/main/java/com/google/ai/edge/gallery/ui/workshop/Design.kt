@@ -6,7 +6,11 @@ import java.util.Locale
 // One pre-existing scene unit represents 50 mm. Densities in grams per cubic cm.
 internal const val MM = 50f
 internal val density = linkedMapOf("PLA" to 1.24f, "Aluminium" to 2.70f, "Steel" to 7.85f,
-    "Oak" to .75f, "Copper" to 8.96f, "ABS" to 1.04f, "Acrylic" to 1.18f, "Foam" to .05f)
+    "Oak" to .75f, "Copper" to 8.96f, "ABS" to 1.04f, "Acrylic" to 1.18f, "Foam" to .05f,
+    "Rubber" to 1.1f, "Silicone" to 1.15f, "Nylon" to 1.14f, "PETG" to 1.27f,
+    "TPU" to 1.21f, "PVC" to 1.4f, "Plywood" to .6f, "Pine" to .5f,
+    "Balsa" to .16f, "Cork" to .24f, "Cardboard" to .25f, "Brass" to 8.5f,
+    "Titanium" to 4.5f, "Glass" to 2.5f, "Leather" to .86f, "Felt" to .25f)
 internal val shapes = catalogue.keys.toList()
 
 internal fun components(shape: String): List<Part> = when (shape) {
@@ -48,9 +52,9 @@ internal val Part.grams: Float get() {
         "Ring" -> PI/4*(1-.6*.6)
         "Cone" -> PI/12
         "Pyramid" -> 1.0/3
-        else -> 1.0
+        else -> hardwareSizes[shape]?.fill ?: 1.0
     }
-    return (width*height*depth*(MM/10).pow(3)*fraction*density.getValue(material)).toFloat() + ballast
+    return (width*height*depth*(MM/10).pow(3)*fraction*density.getValue(material)*(carving?.solid?.remaining ?: 1f)).toFloat() + ballast
 }
 internal fun Float.fmt() = String.format(Locale.UK,"%.1f",this)
 internal fun dimensions(x: Float,y: Float,z: Float) =
@@ -69,7 +73,10 @@ internal fun Project.centre(): Vertex {
     val m = total
     require(m > 0)
     fun mean(axis: (Part)->Float) = parts.sumOf { (axis(it)*it.grams).toDouble() }.toFloat()/m
-    fun Part.offset() = rotation.apply(0f,when(shape) {
+    fun Part.offset() = carving?.solid?.centroid?.let {
+        val ratio=(grams-ballast)/grams
+        rotation.apply(it.x*width*ratio,it.y*height*ratio,it.z*depth*ratio)
+    } ?: rotation.apply(0f,when(shape) {
         "Triangle" -> -height/6
         "Cone","Pyramid" -> -height/4
         else -> 0f
