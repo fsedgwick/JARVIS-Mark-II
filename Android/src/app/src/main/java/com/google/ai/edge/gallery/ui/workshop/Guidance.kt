@@ -11,6 +11,8 @@ internal data class Link(
 
 internal fun guidedCommand(text: String, open: Boolean): WorkshopAction? {
     fun parse(pattern: String) = Regex(pattern).matchEntire(text)?.groupValues
+    if (parse("open (?:the )?(?:3d )?(?:workshop|workspace|workbench),? and (?:design|build|make|create) (?:that model|this model|it|that|this|what we discussed)") != null)
+        return WorkshopAction("draft")
     if (parse("(?:build|make|create|model|put) (?:this|that|it|what we discussed|our design) (?:in|into) (?:the )?(?:3d )?(?:workspace|workshop|workbench)(?: .*)?") != null)
         return WorkshopAction("draft")
     if (!open) return null

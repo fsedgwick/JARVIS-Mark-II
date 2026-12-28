@@ -158,7 +158,7 @@ internal class WorkshopState(
         val snapshot=project
         val title=name
         building=true
-        message="Building from recent chat…"
+        message="Building from ${dialogue.size} recent chat messages…"
         planning=scope.launch {
             val output = try {
                 if (dialogue.isEmpty()) "" else withTimeoutOrNull(60000) { plan(dialogue) }.orEmpty()
