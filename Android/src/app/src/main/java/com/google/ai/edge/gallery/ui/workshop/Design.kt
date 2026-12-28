@@ -6,7 +6,7 @@ import java.util.Locale
 // One pre-existing scene unit represents 50 mm. Densities in grams per cubic cm.
 internal const val MM = 50f
 internal val density = linkedMapOf("PLA" to 1.24f, "Aluminium" to 2.70f, "Steel" to 7.85f,
-    "Oak" to .75f, "Copper" to 8.96f, "ABS" to 1.04f, "Acrylic" to 1.18f)
+    "Oak" to .75f, "Copper" to 8.96f, "ABS" to 1.04f, "Acrylic" to 1.18f, "Foam" to .05f)
 internal val shapes = catalogue.keys.toList()
 
 internal fun components(shape: String): List<Part> = when (shape) {
