@@ -185,6 +185,18 @@ fun ChatPanel(
 
     if (workshop != null) {
         androidx.compose.runtime.SideEffect {
+            workshop.history = {
+                viewModel.uiState.value.messagesByModel[selectedModel.name].orEmpty()
+                    .filterIsInstance<ChatMessageText>()
+                    .filter { it.side == ChatSide.USER || it.side == ChatSide.AGENT }
+                    .takeLast(10).map {
+                        (if (it.side==ChatSide.USER) "User: " else "Assistant: ") +
+                            it.content.substringBefore("\n\n[").take(600)
+                    }
+            }
+            workshop.plan = { history ->
+                com.google.ai.edge.gallery.ui.workshop.planDraft(selectedModel,history)
+            }
             workshop.speak = { text ->
                 if (ttsController?.isAvailable == true && modelManagerViewModel.ttsSettingsUiState.value.autoPlayTts) {
                     val id = "bench-" + java.util.UUID.randomUUID()
@@ -711,9 +723,11 @@ fun ChatPanel(
             ttsController = ttsController,
             enableSpeech = { modelManagerViewModel.setAutoPlayTts(true) },
             stopResponse = { if (viewModel.uiState.value.inProgress) onStopButtonClicked() },
+            guided = { workshop?.listening()==true },
+            endGuidance = { workshop?.endSession() },
             assistantBusy = {
                 val live = viewModel.uiState.value
-                live.inProgress ||
+                workshop?.building==true || live.inProgress ||
                 live.isResettingSession ||
                 live.preparing ||
                 selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized

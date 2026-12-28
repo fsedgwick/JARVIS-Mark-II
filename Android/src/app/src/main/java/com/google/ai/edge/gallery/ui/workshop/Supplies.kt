@@ -35,7 +35,7 @@ internal data class Supply(val material: String, val grams: Float, val market: M
 }
 
 internal fun Project.supplies(market: Market) = parts.groupBy { it.material }.map { (material, parts) ->
-    Supply(material, Project(parts).total, market)
+    Supply(material, parts.sumOf { (it.grams-it.ballast).toDouble() }.toFloat(), market)
 }
 
 internal suspend fun Supply.findListing(): WebHit? =

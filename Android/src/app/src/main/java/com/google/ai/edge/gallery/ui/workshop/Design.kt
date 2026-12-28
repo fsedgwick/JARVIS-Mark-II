@@ -50,7 +50,7 @@ internal val Part.grams: Float get() {
         "Pyramid" -> 1.0/3
         else -> 1.0
     }
-    return (width*height*depth*(MM/10).pow(3)*fraction*density.getValue(material)).toFloat()
+    return (width*height*depth*(MM/10).pow(3)*fraction*density.getValue(material)).toFloat() + ballast
 }
 internal fun Float.fmt() = String.format(Locale.UK,"%.1f",this)
 internal fun dimensions(x: Float,y: Float,z: Float) =
@@ -118,7 +118,7 @@ internal fun Project.place(index: Int, direction: String): Project? {
 internal fun Project.measurement(): String {
     if (parts.isEmpty()) return "Add a part first."
     val c = centre()
-    return "Estimated solid weight ${total.fmt()} grams. Size $extents. Centre of mass at " +
+    return "Estimated model weight ${total.fmt()} grams. Size $extents. Centre of mass at " +
         "${(c.x*MM).fmt()}, ${(c.y*MM).fmt()}, ${(c.z*MM).fmt()} millimetres."
 }
 
@@ -126,6 +126,7 @@ internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
     fun error(text: String) = this to text
     val unknown = "Please select the part or use its full name."
     val i = locate(a.target)
+    if (a.verb in setOf("bias","link","unlink","delta","reverse")) return adjust(a,i)
     val v = a.value
     if (a.verb == "sequence") {
         var draft = this

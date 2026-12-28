@@ -15,6 +15,7 @@ internal data class Part(
     val material: String = "PLA",
     val rx: Float = 0f, val ry: Float = 0f, val rz: Float = 0f,
     val kit: String = "",
+    val ballast: Float = 0f,
 )
 
 internal val colours = linkedMapOf(
@@ -37,6 +38,7 @@ internal fun arm() = listOf(
 internal data class Project(
     val parts: List<Part> = emptyList(), val selected: Int = -1,
     val yaw: Float = -30f, val pitch: Float = 22f, val zoom: Float = 1f,
+    val links: List<Link> = emptyList(),
 ) {
     val current get() = parts.getOrNull(selected)
     fun change(edit: (Part) -> Part) = copy(parts = parts.mapIndexed { i, p ->
@@ -56,6 +58,7 @@ internal data class Project(
         return copy(parts = parts + extra, selected = parts.size)
     }
     fun remove() = if (current == null) this else copy(
+        links = links.filterNot { it.child == current?.name || it.parent == current?.name },
         parts = parts.filterIndexed { i, _ -> i != selected }, selected = parts.size - 2
     )
 }
@@ -98,13 +101,14 @@ internal class ProjectLibrary(private val file: File) {
 
 internal data class WorkshopAction(
     val verb: String, val value: String = "", val target: String = "it",
-    val direction: String = "", val amount: Float = 0f, val material: String = ""
+    val direction: String = "", val amount: Float = 0f, val material: String = "", val link: Link? = null
 )
 
 internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     val text = input.trim().trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
         .replaceFirst(Regex("(?i)^(?:(?:hey |okay )?jarvis[, ]+)?(?:(?:okay|ok|please|now|then|can you|could you|and)[, ]+)*"), "")
         .replaceFirst(Regex("(?i)[,. ]+(?:make sure .*evenly|evenly|centred|centered|please)$"), "")
+    guidedCommand(text.lowercase(), open)?.let { return it }
     fun groups(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues
     fun match(pattern: String) = groups(pattern)?.last()
     if (match("open (?:the |jarvis )?(?:3d )?(?:workshop|workbench|workspace)") != null) return WorkshopAction("show")
