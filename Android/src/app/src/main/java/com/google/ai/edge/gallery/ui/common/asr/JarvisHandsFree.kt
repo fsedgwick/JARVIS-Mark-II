@@ -143,6 +143,8 @@ internal fun micErrorMessage(error: Exception?): String = when (error) {
 internal fun JarvisHandsFreeControls(
     viewModel: ChatAsrDictationViewModel,
     ttsController: TtsPlaybackController?,
+    guided: () -> Boolean = { false },
+    endGuidance: () -> Unit = {},
     assistantBusy: () -> Boolean,
     stopResponse: () -> Unit,
     enableSpeech: () -> Unit,
@@ -158,6 +160,8 @@ internal fun JarvisHandsFreeControls(
     var lastHeard by remember { mutableStateOf("") }
 
     val latestStop by rememberUpdatedState(stopResponse)
+    val latestEndGuidance by rememberUpdatedState(endGuidance)
+    val latestGuided by rememberUpdatedState(guided)
     val latestOnQuestion by rememberUpdatedState(onQuestion)
     val latestAssistantBusy by rememberUpdatedState(assistantBusy)
 
@@ -183,6 +187,7 @@ internal fun JarvisHandsFreeControls(
     }
 
     OnAppBackgroundedEffect {
+        latestEndGuidance()
         if (JarvisWakeService.running) {
             JarvisWakeService.setBackground(true)
         } else if (enabled) {
@@ -207,6 +212,7 @@ internal fun JarvisHandsFreeControls(
                 playback == TtsPlaybackState.PAUSED
         }
 
+        var wasEditing = false
         var activated = false
         var afterReply = false
         var ownsSession = false
@@ -220,6 +226,16 @@ internal fun JarvisHandsFreeControls(
 
             while (isActive && enabled) {
 
+                val editing=latestGuided()
+                if (wasEditing && !editing) {
+                    activated=false
+                    afterReply=false
+                }
+                wasEditing=editing
+                if (editing) {
+                    activated=true
+                    afterReply=false
+                }
                 JarvisWakeService.showListening(false)
                 if (viewModel.isDictatingOrPending) {
                     delay(250)
@@ -253,6 +269,7 @@ internal fun JarvisHandsFreeControls(
 
                 val interruption = if (playing) JarvisInterruption() else null
                 fun sessionAllowed(): Boolean =
+                    if (editing && !latestGuided()) false else
                     if (interruption != null && !interruption.interrupted) {
                         ttsController?.playbackState?.value == TtsPlaybackState.PLAYING
                     } else {
@@ -391,6 +408,7 @@ internal fun JarvisHandsFreeControls(
                     enabled = false
                     ttsController?.dismiss()
                     if (!JarvisWakeService.running) latestStop()
+                    latestEndGuidance()
                     context.disableBackgroundVoice()
                     status = "HANDS-FREE OFF"
                     break
@@ -447,6 +465,11 @@ internal fun JarvisHandsFreeControls(
                     afterReply = false
                     continue
                 }
+                if (editing && !latestGuided()) {
+                    activated=false
+                    afterReply=false
+                    continue
+                }
                 lastHeard = transcript
 
                 val resolved = resolveJarvisQuestion(transcript, activated)
@@ -464,6 +487,10 @@ internal fun JarvisHandsFreeControls(
 
                     resetRecognizer = true
                     latestOnQuestion(question)
+                    if (editing && !latestGuided()) {
+                        activated=false
+                        afterReply=false
+                    }
                     JarvisWakeService.submitted()
 
                     for (tick in 1..15) {
@@ -491,6 +518,7 @@ internal fun JarvisHandsFreeControls(
                 onClick = {
                     if (enabled) {
                         enabled = false
+                        latestEndGuidance()
                         context.disableBackgroundVoice()
                         viewModel.cancel()
                         status = ""

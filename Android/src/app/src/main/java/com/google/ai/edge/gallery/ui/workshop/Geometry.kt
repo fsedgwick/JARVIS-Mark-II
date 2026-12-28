@@ -17,16 +17,17 @@ internal data class Face(val index: Int, val vertices: List<Vertex>, val shade: 
 }
 
 // Orthographic camera. Project the same polygons for drawing and touch picking.
-internal fun Project.faces(): List<Face> {
+internal fun Project.faces(seconds: Float? = null): List<Face> {
     val ax = Math.toRadians(pitch.toDouble()).toFloat()
     val ay = Math.toRadians(yaw.toDouble()).toFloat()
     val cy = cos(ay); val sy = sin(ay); val cx = cos(ax); val sx = sin(ax)
     val faces = mutableListOf<Face>()
     parts.forEachIndexed { index, part ->
+        val rotation = part.rotation
+        val transforms = if (seconds==null) emptyList() else transforms(part.name,seconds)
         fun point(x: Float, y: Float, z: Float): Vertex {
-            val px = x * part.width / 2 + part.x
-            val py = y * part.height / 2 + part.y
-            val pz = z * part.depth / 2 + part.z
+            val rotated = rotation.apply(x*part.width/2,y*part.height/2,z*part.depth/2)
+            val (px,py,pz) = transforms.fold(Vertex(rotated.x+part.x,rotated.y+part.y,rotated.z+part.z)) { v, transform -> transform(v) }
             val rz = pz * cy - px * sy
             return Vertex(px * cy + pz * sy, rz * sx - py * cx, py * sx + rz * cx)
         }

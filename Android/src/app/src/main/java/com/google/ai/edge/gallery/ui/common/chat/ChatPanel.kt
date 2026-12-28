@@ -137,8 +137,6 @@ import com.google.ai.edge.gallery.ui.theme.customColors
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
-import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -187,15 +185,17 @@ fun ChatPanel(
 
     if (workshop != null) {
         androidx.compose.runtime.SideEffect {
-            workshop.awaitSpeech = {
-                if (ttsController == null) true else {
-                    val end = kotlinx.coroutines.withTimeoutOrNull(15000) {
-                        ttsController.playbackState.first {
-                            it != TtsPlaybackState.PLAYING && it != TtsPlaybackState.PAUSED
-                        }
+            workshop.history = {
+                viewModel.uiState.value.messagesByModel[selectedModel.name].orEmpty()
+                    .filterIsInstance<ChatMessageText>()
+                    .filter { it.side == ChatSide.USER || it.side == ChatSide.AGENT }
+                    .takeLast(10).map {
+                        (if (it.side==ChatSide.USER) "User: " else "Assistant: ") +
+                            it.content.substringBefore("\n\n[").take(600)
                     }
-                    end != TtsPlaybackState.STOPPED && end != null
-                }
+            }
+            workshop.plan = { history ->
+                com.google.ai.edge.gallery.ui.workshop.planDraft(selectedModel,history)
             }
             workshop.speak = { text ->
                 if (ttsController?.isAvailable == true && modelManagerViewModel.ttsSettingsUiState.value.autoPlayTts) {
@@ -723,9 +723,11 @@ fun ChatPanel(
             ttsController = ttsController,
             enableSpeech = { modelManagerViewModel.setAutoPlayTts(true) },
             stopResponse = { if (viewModel.uiState.value.inProgress) onStopButtonClicked() },
+            guided = { workshop?.listening()==true },
+            endGuidance = { workshop?.endSession() },
             assistantBusy = {
                 val live = viewModel.uiState.value
-                live.inProgress ||
+                workshop?.building==true || live.inProgress ||
                 live.isResettingSession ||
                 live.preparing ||
                 selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized

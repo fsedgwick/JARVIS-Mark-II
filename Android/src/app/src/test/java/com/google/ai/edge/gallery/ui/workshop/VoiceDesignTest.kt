@@ -5,24 +5,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceDesignTest {
-    @Test fun voiceAcknowledgesBeforeEditingAndOnlyConfirmsAfterDiskWrite() = kotlinx.coroutines.runBlocking {
+    @Test fun voiceEditsWithoutWaitingForPlaybackAndOnlyConfirmsAfterDiskWrite() = kotlinx.coroutines.runBlocking {
         val file = kotlin.io.path.createTempDirectory().resolve("scene.json").toFile()
         val disk = ProjectLibrary(file)
         var unlocked = true
         val state = WorkshopState(disk,this) { unlocked }
         assertEquals(Market.AU,state.market)
         val heard = mutableListOf<String>()
-        val finish = kotlinx.coroutines.CompletableDeferred<Boolean>()
         state.speak = {
             if (it.contains("saved on")) assertEquals(state.project,disk.read()["Dagger"])
             heard.add(it)
         }
-        state.awaitSpeech = { finish.await() }
         state.command("add a steel cylinder", true)
-        assertEquals(1,heard.size)
-        assertTrue(state.project.parts.isEmpty())
-        finish.complete(true)
-        kotlinx.coroutines.yield()
+        assertEquals("Of course, sir. Adding it now.",heard.first())
         assertEquals(2,heard.size)
         assertEquals("Steel",state.project.current?.material)
         state.command("Okay save it as project Dagger",true)
