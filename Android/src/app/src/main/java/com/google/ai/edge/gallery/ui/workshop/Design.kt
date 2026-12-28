@@ -1,0 +1,211 @@
+package com.google.ai.edge.gallery.ui.workshop
+
+import kotlin.math.*
+import java.util.Locale
+
+// One pre-existing scene unit represents 50 mm. Densities in grams per cubic cm.
+internal const val MM = 50f
+internal val density = linkedMapOf("PLA" to 1.24f, "Aluminium" to 2.70f, "Steel" to 7.85f,
+    "Oak" to .75f, "Copper" to 8.96f, "ABS" to 1.04f, "Acrylic" to 1.18f)
+internal val shapes = listOf("Cube","Cylinder","Triangle","Ring","Cone","Pyramid","Sphere","Arm","Tower","Table","Rocket","Bridge")
+
+internal fun components(shape: String): List<Part> = when (shape) {
+    "Arm" -> arm()
+    "Table" -> buildList {
+        add(Part("Top", width=3f, height=.16f, depth=2f, material="Oak"))
+        for (x in listOf(-1.25f,1.25f)) for (z in listOf(-.75f,.75f))
+            add(Part("Leg ${size}", "Cylinder", x,-.98f,z,.2f,1.8f,.2f,"silver","Steel"))
+    }
+    "Bridge" -> buildList {
+        add(Part("Deck", width=4f, height=.2f, depth=1.4f, material="Oak"))
+        for (i in -1..1) add(Part("Pier ${i+2}", x=i*1.5f,y=-.7f,width=.38f,height=1.2f,depth=1.3f,colour="silver"))
+        for (z in listOf(-.65f,.65f)) add(Part("Rail ${size-3}", z=z,y=.3f,width=4f,height=.4f,depth=.08f))
+    }
+    "Rocket" -> buildList {
+        add(Part("Body","Cylinder",height=2.4f,colour="silver"))
+        add(Part("Nose","Cone",y=1.7f,colour="red"))
+        for (x in listOf(-.65f,.65f)) {
+            val side = if (x<0) "Left" else "Right"
+            add(Part("$side booster","Cylinder",x,-.7f,0f,.4f,1.3f,.4f))
+            add(Part("$side cap","Cone",x,.15f,0f,.4f,.4f,.4f,"gold"))
+        }
+    }
+    "Tower" -> buildList {
+        add(Part("Foundation","Cylinder",y=-1.4f,width=1.8f,height=.3f,depth=1.8f))
+        add(Part("Column","Cylinder",height=2.5f,colour="silver"))
+        add(Part("Roof","Pyramid",y=1.65f,width=1.6f,height=.8f,depth=1.6f,colour="gold"))
+        for (i in 0..3) add(Part("Band ${i+1}","Ring",y=-1.05f+.7f*i,width=1.666667f,height=.1f,depth=1.666667f))
+    }
+    "Ring" -> listOf(Part(shape,shape,height=.22f))
+    else -> listOf(Part(shape,shape))
+}
+
+internal val Part.grams: Float get() {
+    val fraction = when(shape) {
+        "Cylinder" -> PI/4
+        "Sphere" -> PI/6
+        "Triangle" -> .5
+        "Ring" -> PI/4*(1-.6*.6)
+        "Cone" -> PI/12
+        "Pyramid" -> 1.0/3
+        else -> 1.0
+    }
+    return (width*height*depth*(MM/10).pow(3)*fraction*density.getValue(material)).toFloat()
+}
+internal fun Float.fmt() = String.format(Locale.UK,"%.1f",this)
+internal fun dimensions(x: Float,y: Float,z: Float) =
+    "${(x*MM).fmt()} × ${(y*MM).fmt()} × ${(z*MM).fmt()} mm"
+
+internal val Project.total get() = parts.sumOf { it.grams.toDouble() }.toFloat()
+internal val Project.extents get() = if (parts.isEmpty()) "Empty" else dimensions(
+    parts.maxOf { it.x+it.width/2 } - parts.minOf { it.x-it.width/2 },
+    parts.maxOf { it.y+it.height/2 } - parts.minOf { it.y-it.height/2 },
+    parts.maxOf { it.z+it.depth/2 } - parts.minOf { it.z-it.depth/2 })
+
+internal fun Project.centre(): Vertex {
+    val m = total
+    require(m > 0)
+    fun mean(axis: (Part)->Float) = parts.sumOf { (axis(it)*it.grams).toDouble() }.toFloat()/m
+    return Vertex(mean { it.x }, mean {
+        it.y - when(it.shape) {
+            "Triangle" -> it.height/6
+            "Cone","Pyramid" -> it.height/4
+            else -> 0f
+        }
+    }, mean { it.z })
+}
+
+// Move the lowest support(s) as one rigid group to sit under the upper mass.
+internal fun Project.balance(): Pair<Project,String> {
+    val bottom = parts.minOf { it.y-it.height/2 }
+    val feet = parts.filter { abs(it.y-it.height/2-bottom)<.001f }
+    val top = parts - feet.toSet()
+    if (top.isEmpty()) return this to "There is no separate upper assembly to balance."
+    val c = copy(parts=top).centre()
+    val dx = c.x - (feet.minOf { it.x-it.width/2 } + feet.maxOf { it.x+it.width/2 })/2
+    val dz = c.z - (feet.minOf { it.z-it.depth/2 } + feet.maxOf { it.z+it.depth/2 })/2
+    val distance = hypot(dx,dz)
+    if (distance < .001f) return this to "The upper mass is already centred over the base."
+    if (feet.any { abs(it.x+dx)>7 || abs(it.z+dz)>7 }) return this to "That move exceeds the bench limits."
+    val moved = feet.map { it.copy(x=it.x+dx,z=it.z+dz) }
+    if (moved.any { foot -> top.none {
+        abs(it.y-it.height/2-foot.y-foot.height/2)<.01f &&
+        abs(it.x-foot.x)<(it.width+foot.width)/2 && abs(it.z-foot.z)<(it.depth+foot.depth)/2
+    } }) return this to "The base might lose contact. Move the upper parts nearer the centre first."
+    return copy(parts=parts.map { if (it in feet) it.copy(x=it.x+dx,z=it.z+dz) else it }) to
+        "I moved the base ${(distance*MM).fmt()} millimetres under the upper centre of mass. Check the joints."
+}
+
+internal fun Project.locate(label: String): Int {
+    if (label.lowercase() in listOf("it","this","that","selected part","selected object")) return selected
+    val found = parts.indices.filter { parts[it].name.equals(label,true) }
+    if (found.isNotEmpty()) return found.singleOrNull() ?: -1
+    return parts.indices.singleOrNull { parts[it].shape.equals(label,true) } ?: -1
+}
+
+internal fun Project.place(index: Int, direction: String): Project? {
+    val anchor = parts.getOrNull(index) ?: return null
+    val part = current ?: return null
+    if (selected == index) return null
+    val x = anchor.x + (anchor.width+part.width)/2 * when(direction) {"left" -> -1; "right" -> 1; else -> 0}
+    val y = anchor.y + (anchor.height+part.height)/2 * when(direction) {"top" -> 1; "bottom" -> -1; else -> 0}
+    if (abs(x)>7 || abs(y)>7) return null
+    return change { it.copy(x=x,y=y,z=anchor.z) }
+}
+
+internal fun Project.measurement(): String {
+    if (parts.isEmpty()) return "Add a part first."
+    val c = centre()
+    return "Estimated solid weight ${total.fmt()} grams. Size $extents. Centre of mass at " +
+        "${(c.x*MM).fmt()}, ${(c.y*MM).fmt()}, ${(c.z*MM).fmt()} millimetres."
+}
+
+internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
+    fun error(text: String) = this to text
+    val unknown = "Please select the part or use its full name."
+    val i = locate(a.target)
+    val v = a.value
+    if (a.verb == "sequence") {
+        var draft = this
+        for (clause in v.split(Regex("(?i)[,;]? (?:and )?then "))) {
+            val step = workshopCommand(clause,true) ?: return error("I could not interpret that sequence.")
+            val (next, result) = draft.edit(step)
+            if (next == draft && step.verb != "select" && !result.startsWith("All done"))
+                return error("No changes made. $result")
+            if (step.verb == "select" && draft.locate(step.value)<0) return error(unknown)
+            draft = next
+        }
+        return draft to "All done, sir. The design has ${draft.parts.size} parts."
+    }
+    if (a.verb == "add") {
+        if (a.direction.isNotEmpty() && i < 0) return error(unknown)
+        var result = add(v)
+        if (result == this) return error("The project limit is 32 parts.")
+        if (a.material.isNotEmpty()) result = result.copy(parts=result.parts.mapIndexed { j,p ->
+            if (j < parts.size) p else p.copy(material=a.material)
+        })
+        if (a.direction.isNotEmpty()) {
+            if (result.parts.size != parts.size+1) return error("Place assemblies one component at a time.")
+            result = result.place(i,a.direction) ?: return error("That placement exceeds the bench limits.")
+        }
+        return result to "All done, sir. Added the $v."
+    }
+    if (parts.isEmpty()) return error("Add a part first.")
+    when (a.verb) {
+        "rotate" -> return copy(yaw=yaw+v.toFloat()) to "Rotated the view $v degrees."
+        "measure" -> return this to measurement()
+        "balance" -> {
+            val (next, report) = balance()
+            return next to "Estimated weight ${total.fmt()} grams. $report"
+        }
+        "place" -> {
+            val next = copy(selected=locate(v)).place(i,a.direction) ?: return error(unknown)
+            return next to "Aligned the $v with the ${a.target}."
+        }
+        "select","widen" -> {
+            val n = locate(v)
+            if (n<0) return error(unknown)
+            val next = copy(selected=n)
+            if (a.verb == "select") return next to "Selected ${parts[n].name}."
+            if (parts[n].width>3) return error("That exceeds the maximum width.")
+            return next.change { it.copy(width=it.width*2) } to "Doubled the width."
+        }
+    }
+    if (i<0) return error(unknown)
+    val next = copy(selected=i)
+    val part = parts[i]
+    val n = a.amount/MM
+    val changed = when (a.verb) {
+        "delete" -> return next.remove() to "Removed ${part.name}. Say undo to restore it."
+        "colour" -> part.copy(colour=v)
+        "material" -> part.copy(material=v)
+        "size" -> {
+            if (n !in .1f..6f) return error("Choose a size between 5 and 300 millimetres.")
+            when(v) {
+                "in diameter" -> part.copy(width=n,depth=n)
+                "wide" -> part.copy(width=n)
+                "deep" -> part.copy(depth=n)
+                else -> part.copy(height=n)
+            }
+        }
+        "move" -> when(v) {
+            "up" -> part.copy(y=part.y+n)
+            "down" -> part.copy(y=part.y-n)
+            "right" -> part.copy(x=part.x+n)
+            "left" -> part.copy(x=part.x-n)
+            "forward" -> part.copy(z=part.z+n)
+            else -> part.copy(z=part.z-n)
+        }
+        else -> return error(unknown)
+    }
+    if (maxOf(abs(changed.x),abs(changed.y),abs(changed.z))>7f) return error("That exceeds the bench limits.")
+    return next.change { changed } to "All done, sir. Updated ${part.name}."
+}
+
+internal fun Part.drag(dx: Float, dy: Float, yaw: Float, pitch: Float): Part {
+    val a = Math.toRadians(yaw.toDouble()).toFloat()
+    val b = Math.toRadians(pitch.toDouble()).toFloat()
+    return copy(x=(x+dx*cos(a)-dy*sin(b)*sin(a)).coerceIn(-7f,7f),
+        y=(y-dy*cos(b)).coerceIn(-7f,7f),
+        z=(z+dx*sin(a)+dy*sin(b)*cos(a)).coerceIn(-7f,7f))
+}

@@ -126,6 +126,11 @@ internal object JarvisWeb {
     }.sortedByDescending { it.second }.take(3).map { it.first }
   }
 
+  internal suspend fun shopResults(query: String): List<WebHit> = withContext(Dispatchers.IO) {
+    val encoded = URLEncoder.encode(query, "UTF-8")
+    attempt { rss(download("https://www.bing.com/search?format=rss&q=$encoded")) }.orEmpty()
+  }
+
   suspend fun lookup(query: String, fetch: (String) -> String = ::download): WebEvidence =
     withContext(Dispatchers.IO) {
       val search = tournamentFinal(query) ?: query

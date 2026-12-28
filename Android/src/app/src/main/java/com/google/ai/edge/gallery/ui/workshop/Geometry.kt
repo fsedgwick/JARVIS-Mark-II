@@ -38,16 +38,31 @@ internal fun Project.faces(): List<Face> {
             val light = (nx*.45f + ny*.7f - nz*.55f) / sqrt(nx*nx + ny*ny + nz*nz)
             faces += Face(index, listOf(a,b,c,d), (.48f + light*.5f).coerceIn(.28f,1f))
         }
-        val cube = part.shape == "Cube"
+        if (part.shape == "Triangle") {
+            fun rim(z: Float) = listOf(point(-1f,-1f,z), point(1f,-1f,z), point(0f,1f,z))
+            val front = rim(1f)
+            val back = rim(-1f)
+            quad(front[0],front[1],front[2],front[2])
+            quad(back[1],back[0],back[2],back[2])
+            for (j in 0..2) {
+                val k = (j+1)%3
+                quad(back[j],back[k],front[k],front[j])
+            }
+            return@forEachIndexed
+        }
+        val cube = part.shape == "Cube" || part.shape == "Pyramid"
+        val taper = part.shape == "Cone" || part.shape == "Pyramid"
+        val hollow = part.shape == "Ring"
         val sphere = part.shape == "Sphere"
         val segments = if (cube) 4 else 20
         val rings = if (sphere) 12 else 1
-        fun ring(i: Int): List<Vertex> {
+        fun ring(i: Int, ratio: Float = 1f): List<Vertex> {
             val angle = PI.toFloat() * (i.toFloat()/rings - .5f)
             val r = if (sphere) cos(angle).coerceAtLeast(.001f) else if (cube) sqrt(2f) else 1f
             return List(segments) { j ->
                 val theta = (2*PI*j / segments + if (cube) PI/4 else 0.0).toFloat()
-                point(sin(theta)*r, sin(angle), cos(theta)*r)
+                val radius = if (taper && i == rings) 0f else r*ratio
+                point(sin(theta)*radius, sin(angle), cos(theta)*radius)
             }
         }
         var bottom = ring(0)
@@ -59,8 +74,19 @@ internal fun Project.faces(): List<Face> {
             }
             bottom = top
         }
-        if (!sphere) {
+        if (hollow) {
+            val lower = ring(0,.6f)
+            val upper = ring(1,.6f)
+            val outer = ring(0)
+            for (j in lower.indices) {
+                val k = (j+1)%segments
+                quad(lower[k],lower[j],upper[j],upper[k])
+                quad(upper[j],bottom[j],bottom[k],upper[k])
+                quad(lower[k],outer[k],outer[j],lower[j])
+            }
+        } else if (!sphere) {
             for (sign in listOf(-1,1)) {
+                if (taper && sign == 1) continue
                 val rim = if (sign == 1) bottom else ring(0).reversed()
                 val centre = point(0f,sign.toFloat(),0f)
                 if (cube) quad(rim[0], rim[1], rim[2], rim[3])
