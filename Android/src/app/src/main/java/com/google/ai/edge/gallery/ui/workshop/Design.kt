@@ -7,7 +7,7 @@ import java.util.Locale
 internal const val MM = 50f
 internal val density = linkedMapOf("PLA" to 1.24f, "Aluminium" to 2.70f, "Steel" to 7.85f,
     "Oak" to .75f, "Copper" to 8.96f, "ABS" to 1.04f, "Acrylic" to 1.18f)
-internal val shapes = listOf("Cube","Cylinder","Triangle","Ring","Cone","Pyramid","Sphere","Arm","Tower","Table","Rocket","Bridge")
+internal val shapes = catalogue.keys.toList()
 
 internal fun components(shape: String): List<Part> = when (shape) {
     "Arm" -> arm()
@@ -37,7 +37,7 @@ internal fun components(shape: String): List<Part> = when (shape) {
         for (i in 0..3) add(Part("Band ${i+1}","Ring",y=-1.05f+.7f*i,width=1.666667f,height=.1f,depth=1.666667f))
     }
     "Ring" -> listOf(Part(shape,shape,height=.22f))
-    else -> listOf(Part(shape,shape))
+    else -> hardware(shape)
 }
 
 internal val Part.grams: Float get() {
@@ -57,22 +57,24 @@ internal fun dimensions(x: Float,y: Float,z: Float) =
     "${(x*MM).fmt()} × ${(y*MM).fmt()} × ${(z*MM).fmt()} mm"
 
 internal val Project.total get() = parts.sumOf { it.grams.toDouble() }.toFloat()
-internal val Project.extents get() = if (parts.isEmpty()) "Empty" else dimensions(
+internal val Project.extents: String get() {
+    val parts=this.parts.map { it.envelope() }
+    return if (parts.isEmpty()) "Empty" else dimensions(
     parts.maxOf { it.x+it.width/2 } - parts.minOf { it.x-it.width/2 },
     parts.maxOf { it.y+it.height/2 } - parts.minOf { it.y-it.height/2 },
     parts.maxOf { it.z+it.depth/2 } - parts.minOf { it.z-it.depth/2 })
+}
 
 internal fun Project.centre(): Vertex {
     val m = total
     require(m > 0)
     fun mean(axis: (Part)->Float) = parts.sumOf { (axis(it)*it.grams).toDouble() }.toFloat()/m
-    return Vertex(mean { it.x }, mean {
-        it.y - when(it.shape) {
-            "Triangle" -> it.height/6
-            "Cone","Pyramid" -> it.height/4
-            else -> 0f
-        }
-    }, mean { it.z })
+    fun Part.offset() = rotation.apply(0f,when(shape) {
+        "Triangle" -> -height/6
+        "Cone","Pyramid" -> -height/4
+        else -> 0f
+    },0f)
+    return Vertex(mean { it.x+it.offset().x },mean { it.y+it.offset().y },mean { it.z+it.offset().z })
 }
 
 // Move the lowest support(s) as one rigid group to sit under the upper mass.
@@ -97,15 +99,15 @@ internal fun Project.balance(): Pair<Project,String> {
 }
 
 internal fun Project.locate(label: String): Int {
-    if (label.lowercase() in listOf("it","this","that","selected part","selected object")) return selected
+    if (label.lowercase() in listOf("it","this","that","object","part","item","selected item","selected part","selected object")) return selected
     val found = parts.indices.filter { parts[it].name.equals(label,true) }
     if (found.isNotEmpty()) return found.singleOrNull() ?: -1
     return parts.indices.singleOrNull { parts[it].shape.equals(label,true) } ?: -1
 }
 
 internal fun Project.place(index: Int, direction: String): Project? {
-    val anchor = parts.getOrNull(index) ?: return null
-    val part = current ?: return null
+    val anchor = parts.getOrNull(index)?.envelope() ?: return null
+    val part = current?.envelope() ?: return null
     if (selected == index) return null
     val x = anchor.x + (anchor.width+part.width)/2 * when(direction) {"left" -> -1; "right" -> 1; else -> 0}
     val y = anchor.y + (anchor.height+part.height)/2 * when(direction) {"top" -> 1; "bottom" -> -1; else -> 0}
@@ -145,14 +147,19 @@ internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
             if (j < parts.size) p else p.copy(material=a.material)
         })
         if (a.direction.isNotEmpty()) {
-            if (result.parts.size != parts.size+1) return error("Place assemblies one component at a time.")
-            result = result.place(i,a.direction) ?: return error("That placement exceeds the bench limits.")
+            val first = result.parts[parts.size]
+            val placed = result.place(i,a.direction)?.current ?: return error("That placement exceeds the bench limits.")
+            result = result.copy(parts=result.parts.mapIndexed { index, part ->
+                if (index<parts.size) part else part.copy(
+                    x=part.x+(placed.x-first.x),y=part.y+(placed.y-first.y),z=part.z+(placed.z-first.z))
+            })
         }
         return result to "All done, sir. Added the $v."
     }
     if (parts.isEmpty()) return error("Add a part first.")
     when (a.verb) {
-        "rotate" -> return copy(yaw=yaw+v.toFloat()) to "Rotated the view $v degrees."
+        "grip","lift","swing","drive" -> return joint(a)
+        "orbit" -> return copy(yaw=yaw+v.toFloat()) to "Rotated the view $v degrees."
         "measure" -> return this to measurement()
         "balance" -> {
             val (next, report) = balance()
@@ -176,6 +183,18 @@ internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
     val part = parts[i]
     val n = a.amount/MM
     val changed = when (a.verb) {
+        "rotate" -> part.copy(rz=part.rz+v.toFloat())
+        "turn" -> when(v) {
+            "x" -> part.copy(rx=part.rx+a.amount)
+            "y" -> part.copy(ry=part.ry+a.amount)
+            else -> part.copy(rz=part.rz+a.amount)
+        }
+        "scale" -> {
+            val f=a.amount
+            if (minOf(part.width,part.height,part.depth)*f<.1f || maxOf(part.width,part.height,part.depth)*f>6f)
+                return error("Keep each dimension between 5 and 300 millimetres.")
+            part.copy(width=part.width*f,height=part.height*f,depth=part.depth*f)
+        }
         "delete" -> return next.remove() to "Removed ${part.name}. Say undo to restore it."
         "colour" -> part.copy(colour=v)
         "material" -> part.copy(material=v)

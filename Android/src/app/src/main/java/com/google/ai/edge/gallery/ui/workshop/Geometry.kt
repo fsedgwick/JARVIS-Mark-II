@@ -23,10 +23,12 @@ internal fun Project.faces(): List<Face> {
     val cy = cos(ay); val sy = sin(ay); val cx = cos(ax); val sx = sin(ax)
     val faces = mutableListOf<Face>()
     parts.forEachIndexed { index, part ->
+        val rotation = part.rotation
         fun point(x: Float, y: Float, z: Float): Vertex {
-            val px = x * part.width / 2 + part.x
-            val py = y * part.height / 2 + part.y
-            val pz = z * part.depth / 2 + part.z
+            val rotated = rotation.apply(x*part.width/2,y*part.height/2,z*part.depth/2)
+            val px = rotated.x + part.x
+            val py = rotated.y + part.y
+            val pz = rotated.z + part.z
             val rz = pz * cy - px * sy
             return Vertex(px * cy + pz * sy, rz * sx - py * cx, py * sx + rz * cx)
         }

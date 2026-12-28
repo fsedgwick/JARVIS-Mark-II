@@ -37,6 +37,8 @@ internal class WorkshopState(
     private val scope: CoroutineScope,
     private val unlocked: () -> Boolean,
 ) {
+    var tool by mutableStateOf("Add")
+    var transition by mutableStateOf<Transition?>(null)
     var visible by mutableStateOf(false)
     var project by mutableStateOf(Project())
     var library by mutableStateOf(emptyMap<String, Project>())
@@ -59,7 +61,7 @@ internal class WorkshopState(
     }
 
     var speak: (String) -> Boolean = { false }
-    var awaitSpeech: suspend () -> Boolean = { true }
+
     var previous by mutableStateOf<Project?>(null)
     var shopping by mutableStateOf(false)
     var market by mutableStateOf(Market.AU)
@@ -71,6 +73,25 @@ internal class WorkshopState(
     fun updatePart(edit: (Part) -> Part) {
         previous = project
         project = project.change(edit)
+    }
+
+    fun manage(old: String, replacement: String?) {
+        if (saving) return
+        saving=true
+        scope.launch {
+            try {
+                library=withContext(Dispatchers.IO) { storage.manage(old,replacement) }
+                if (savedName==old) {
+                    savedName=replacement.orEmpty()
+                    if (name==old) name=savedName
+                    if (replacement==null) saved=Project()
+                }
+                message=if (replacement==null) "Deleted $old" else "Renamed $old to $replacement"
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                message="Could not update saved projects."
+            } finally { saving=false }
+        }
     }
 
     fun report(text: String, voice: Boolean) {
@@ -101,7 +122,13 @@ internal class WorkshopState(
     }
 
     fun command(text: String, voice: Boolean = false): Boolean {
-        val action = workshopCommand(text, visible) ?: return false
+        val command = if (visible && savedName.isNotEmpty()) {
+            text.replace(Regex("(?i) (?:to|in|on) (?:the )?project " + Regex.escape(savedName) + "[.!?]*$"),"")
+        } else text
+        val cleaned = if (visible) command.replace(
+            Regex("(?i) (?:to|in|on) (?:my|this|the|our|the current) (?:project|design|model)[.!?]*$"), ""
+        ) else command
+        val action = workshopCommand(cleaned, visible) ?: return false
         if (unlocked()) act(action, voice=voice)
         return true
     }
@@ -116,6 +143,7 @@ internal class WorkshopState(
             }
             return
         }
+        transition = null
         visible = true
         val value = action.value.trim().ifEmpty { if (action.verb == "save") name.trim() else "" }
         val key = library.keys.find { it.equals(value, true) }
@@ -133,7 +161,7 @@ internal class WorkshopState(
         libraryOpen = false
         when (action.verb) {
             "close" -> { visible = false; project = saved; name = savedName; previous = null; report("Workshop closed.",voice) }
-            "new" -> { name = ""; savedName = ""; project = Project(); saved = project; previous = null; report("New project.",voice) }
+            "new" -> { tool="Add"; name = ""; savedName = ""; project = Project(); saved = project; previous = null; report("New project.",voice) }
             "open" -> {
                 name = requireNotNull(key)
                 savedName = name
@@ -171,20 +199,17 @@ internal class WorkshopState(
             else -> {
                 val (next, answer) = p.edit(action)
                 if (next.parts != p.parts) {
-                    if (voice && action.verb in listOf("add","sequence") && speak("Of course, sir. Adding it now.")) {
-                        message = "Adding parts…"
-                        scope.launch {
-                            if (awaitSpeech() && unlocked() && visible && project == p) {
-                                previous = p
-                                project = next
-                                report(answer,true)
-                            } else if (message == "Adding parts…") message = "Addition cancelled"
-                        }
-                        return
-                    }
+                    // Speech can be unavailable or interrupted. Never gate an edit on playback.
+                    if (voice && action.verb in listOf("add","sequence")) speak("Of course, sir. Adding it now.")
                     previous = p
                 }
-                project = next
+                if (next!=p && next.parts.size==p.parts.size && action.verb!="select") {
+                    transition=Transition(p,next,action)
+                }
+                project = if (next.parts.size>p.parts.size) next.fitAdditions() else next
+                if (next.parts.size>p.parts.size) {
+                    tool=if (action.value in drives || action.value in listOf("Arm","Claw")) "Motion" else "Edit"
+                } else if (action.verb=="select") tool="Edit"
                 report(answer,voice)
             }
         }
@@ -207,6 +232,7 @@ internal fun rememberWorkshop(): WorkshopState {
 
 @Composable
 internal fun Workshop(state: WorkshopState) {
+    val export = rememberExport(state)
     val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (!state.visible || life != Lifecycle.State.RESUMED) return
     fun act(verb: String, value: String = "") = state.act(WorkshopAction(verb, value))
@@ -246,9 +272,7 @@ internal fun Workshop(state: WorkshopState) {
                         Text("SAVED ON THIS TABLET   /   ${state.library.size}", Modifier.padding(vertical = 16.dp))
                         if (state.library.isEmpty()) Text("Name your project and tap Save to keep it here.")
                         state.library.forEach { (name, project) ->
-                            TextButton(onClick = { act("open", name) }) {
-                                Text("$name    •    ${project.parts.size} parts", color = cyan)
-                            }
+                            key(name) { ProjectRow(state,name,project,export) }
                         }
                     }
                 } else {
@@ -256,7 +280,7 @@ internal fun Workshop(state: WorkshopState) {
                         if (maxWidth > maxHeight && maxWidth > 540.dp) {
                             Row {
                                 Viewport(state, Modifier.weight(1f).fillMaxHeight())
-                                Tools(state, Modifier.width(260.dp).fillMaxHeight())
+                                Tools(state, Modifier.width(300.dp).fillMaxHeight())
                             }
                         } else {
                             Column {
@@ -283,24 +307,78 @@ internal fun Workshop(state: WorkshopState) {
 @Composable
 private fun Tools(state: WorkshopState, modifier: Modifier) {
     val p = state.project
-    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-        Text("ADD PART   /   swipe for more", color = cyan, fontSize = 12.sp)
+    var query by remember { mutableStateOf("") }
+    val tab = state.tool
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val scroll = rememberScrollState()
+    LaunchedEffect(tab) { scroll.scrollTo(0) }
+    Column(modifier.padding(horizontal = 8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            shapes.forEach { shape ->
-                TextButton(onClick = { state.act(WorkshopAction("add", shape)) }) { Text(shape, color = Color.White) }
-            }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton(onClick = { state.project = p.copy(yaw = -30f, pitch = 22f, zoom = 1f) }) { Text("Reset view", color = cyan) }
-            p.parts.forEachIndexed { i, part ->
-                TextButton(onClick = { state.project = p.copy(selected = i) }) {
-                    Text(part.name, color = if (p.selected == i) cyan else Color.White)
+            for (label in listOf("Add","Edit","Motion","Parts")) {
+                TextButton(onClick={focus.clearFocus(); state.tool=label}) {
+                    Text(if (label=="Add") "Add part" else label,color=if(tab==label) cyan else Color.White)
                 }
             }
         }
-        val part = p.current ?: return@Column
-        Text("${part.name}   /   ${part.material}   •   ~${part.grams.fmt()} g", color = cyan)
+        Column(Modifier.verticalScroll(scroll)) {
+        if (tab=="Add") {
+            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,
+                label={Text("Search parts",color=cyan)},placeholder={Text("motor, claw, wheel…")},
+                colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White))
+            val results = remember(query) { searchParts(query) }
+            if (results.isEmpty()) Text("No matches • Try a shape or mechanism")
+            for (row in results.chunked(3)) {
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { shape ->
+                        TextButton(modifier=Modifier.weight(1f),onClick={
+                            state.act(WorkshopAction("add",shape))
+                            query=""
+                            focus.clearFocus()
+                        }) { Text(shape,color=cyan) }
+                    }
+                }
+            }
+        } else if (tab=="Parts") {
+            TextButton(onClick={state.act(WorkshopAction("reset"))}) { Text("Reset view",color=cyan) }
+            p.parts.forEachIndexed { i, item ->
+                TextButton(onClick={ state.project=p.copy(selected=i); state.tool="Edit" }) {
+                    Text(item.name,color=if (i==p.selected) cyan else Color.White)
+                }
+            }
+        } else if (tab=="Motion") {
+            Text("Select an assembly, then move it",color=cyan)
+            listOf(
+                "Arm up" to WorkshopAction("lift",amount=20f), "Arm down" to WorkshopAction("lift",amount=-20f),
+                "Left" to WorkshopAction("swing",amount=20f), "Right" to WorkshopAction("swing",amount=-20f),
+                "Open claw" to WorkshopAction("grip","open"), "Close claw" to WorkshopAction("grip","close"),
+                "Motor −90°" to WorkshopAction("drive",amount=-90f), "Motor +90°" to WorkshopAction("drive",amount=90f)
+            ).chunked(2).forEach { row ->
+                Row { row.forEach { (label,command) ->
+                    TextButton(modifier=Modifier.weight(1f),onClick={state.act(command)}) {Text(label,color=cyan)}
+                } }
+            }
+        } else if (p.current == null) {
+            Text("Tap a part on the bench or choose it under Parts.")
+        } else {
+        val part = requireNotNull(p.current)
+        Text("${part.name}   •   ${part.material}   •   ~${part.grams.fmt()} g", color=cyan)
         Text(dimensions(part.width,part.height,part.depth),fontSize=13.sp)
+        Row {
+            listOf("−" to .8f,"+" to 1.25f).forEach { (label,factor) ->
+                TextButton(onClick={state.act(WorkshopAction("scale",amount=factor))}) { Text(label,color=cyan) }
+            }
+            TextButton(onClick={state.act(WorkshopAction("turn","x",amount=180f))}) { Text("Flip",color=cyan) }
+        }
+        for ((label,axis,angle) in listOf(Triple("Tilt","x",part.rx),Triple("Twist","y",part.ry),Triple("Rotate","z",part.rz))) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("$label ${(angle%360).toInt()}°",Modifier.weight(1f))
+                for (step in listOf(-15f,15f)) {
+                    TextButton(onClick={state.act(WorkshopAction("turn",axis,amount=step))}) {
+                        Text(if(step>0) "+15°" else "−15°",color=cyan)
+                    }
+                }
+            }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             density.keys.forEach { name ->
                 TextButton(onClick={ state.act(WorkshopAction("material",name)) }) {
@@ -330,12 +408,22 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
         axis("X", part.x, -7f..7f) { a,v -> a.copy(x = v) }
         axis("Y", part.y, -7f..7f) { a,v -> a.copy(y = v) }
         axis("Z", part.z, -7f..7f) { a,v -> a.copy(z = v) }
+        }
+        }
     }
 }
 
 @Composable
 private fun Viewport(state: WorkshopState, modifier: Modifier) {
-    val p = state.project
+    val motion=state.transition?.takeIf { state.project==it.to }
+    val progress=remember(motion) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(motion) {
+        if (motion!=null) {
+            progress.animateTo(1f,androidx.compose.animation.core.tween(340))
+            if (state.transition===motion) state.transition=null
+        }
+    }
+    val p = motion?.frame(progress.value) ?: state.project
     val faces = remember(p.parts, p.yaw, p.pitch) { p.faces() }
     val latestFaces by rememberUpdatedState(faces)
     var dragging by remember { mutableStateOf(false) }
@@ -345,6 +433,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             .pointerInput(state) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    state.transition=null
                     val start = state.project
                     val scale = minOf(size.width, size.height)*start.zoom/5f
                     val hit = latestFaces.lastOrNull {
@@ -382,7 +471,10 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                                 event.changes.forEach { it.consume() }
                             }
                         } while (event.changes.any { it.pressed })
-                        if (!moved) state.project = start.copy(selected=hit)
+                        if (!moved) {
+                            state.project = start.copy(selected=hit)
+                            if (hit>=0 && state.tool!="Motion") state.tool="Edit"
+                        }
                         if (dragging) {
                             state.previous = start
                             if (overBin && touch.x in size.width-bin..size.width.toFloat() && touch.y in 0f..bin) {

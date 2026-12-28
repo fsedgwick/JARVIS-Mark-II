@@ -13,6 +13,8 @@ internal data class Part(
     val width: Float = 1f, val height: Float = 1f, val depth: Float = 1f,
     val colour: String = "cyan",
     val material: String = "PLA",
+    val rx: Float = 0f, val ry: Float = 0f, val rz: Float = 0f,
+    val kit: String = "",
 )
 
 internal val colours = linkedMapOf(
@@ -44,10 +46,12 @@ internal data class Project(
         val items = components(shape)
         if (items.size + parts.size > 32) return this
         val offset = if (parts.isEmpty()) 0f else (parts.maxOf { it.x + it.width / 2 } + .65f).coerceAtMost(5f)
+        val id = if (items.size == 1) "" else generateSequence(1) { it+1 }
+            .map { "$shape#$it" }.first { id -> parts.none { it.kit==id } }
         val extra = items.map { part ->
             val name = generateSequence(1) { it + 1 }.map { if (it == 1) part.name else "${part.name} $it" }
                 .first { candidate -> parts.none { it.name == candidate } }
-            part.copy(name = name, x = part.x + offset)
+            part.copy(name = name, x = part.x + offset, kit = id)
         }
         return copy(parts = parts + extra, selected = parts.size)
     }
@@ -66,6 +70,21 @@ internal class ProjectLibrary(private val file: File) {
         val key = library.keys.firstOrNull { it.equals(name, true) } ?: name
         check(replace || key !in library || library[key] == project)
         library[key] = project
+        return write(library)
+    }
+
+    fun manage(name: String, replacement: String?): Map<String, Project> {
+        val library = read().toMutableMap()
+        val scene = requireNotNull(library.remove(name))
+        if (replacement != null) {
+            require(replacement.isNotBlank() && replacement.length <= 48)
+            require(library.keys.none { it.equals(replacement,true) })
+            library[replacement] = scene
+        }
+        return write(library)
+    }
+
+    private fun write(library: Map<String,Project>): Map<String,Project> {
         val temp = File(file.parentFile, file.name + ".new")
         try {
             temp.writeText(Json.encodeToString(library))
@@ -94,7 +113,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     if (text.contains(Regex("(?i) (?:and )?then "))) {
         val clauses = text.split(Regex("(?i)[,;]? (?:and )?then "))
         if (clauses.size in 2..10 && clauses.all {
-            workshopCommand(it,true)?.verb in setOf("add","size","place","move","colour","material","select")
+            workshopCommand(it,true)?.verb in setOf("add","size","place","move","colour","material","select","turn","scale","grip","lift","swing","drive","rotate")
         } && (open || workshopCommand(clauses.first(),false)?.verb == "add")) {
             return WorkshopAction("sequence",text)
         }
@@ -103,9 +122,13 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     val materials = density.keys.joinToString("|") + "|aluminum"
     fun material(word: String) = density.keys.firstOrNull { it.equals(word,true) }
         ?: if (word.equals("aluminum",true)) "Aluminium" else ""
-    val objects = shapes.joinToString("|") + "|robotic arm|robot arm|triangular prism|box|ball|washer"
+    val objects = shapes.joinToString("|") + "|servo motor|electric motor|dc motor|stepper motor|gripper|robotic arm|robot arm|triangular prism|box|ball|washer"
     fun shape(word: String) = when(word.lowercase()) {
         "robot arm","robotic arm" -> "Arm"
+        "electric motor","dc motor" -> "Motor"
+        "servo motor" -> "Servo"
+        "stepper motor" -> "Stepper"
+        "gripper" -> "Claw"
         "box" -> "Cube"
         "ball" -> "Sphere"
         "triangular prism" -> "Triangle"
@@ -122,10 +145,14 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
         return WorkshopAction("add",shape(it[2]),it[4].ifBlank { "it" },axis(it[3]),material=material(it[1]))
     }
     if (!open) return null
+    match("rotate (?:the )?(?:camera|view) (?:by )?(-?[0-9]{1,3})(?: degrees|°)?")?.let {
+        return WorkshopAction("orbit",it)
+    }
     match("save (?:this |it |the project )?as (?:project )?(.+)")?.let { return WorkshopAction("save", it) }
     if (match("save(?: it| project)?") != null) return WorkshopAction("save")
     match("select (?:the )?(.+)")?.let { return WorkshopAction("select", it) }
     match("rotate(?: it)? (?:by )?(-?[0-9]{1,3})(?: degrees|°)?")?.let { return WorkshopAction("rotate", it) }
+    motionCommand(text)?.let { return it }
     match("make (?:it |this |the selected part )?(${colours.keys.joinToString("|")})")?.let {
         return WorkshopAction("colour", it.lowercase())
     }
