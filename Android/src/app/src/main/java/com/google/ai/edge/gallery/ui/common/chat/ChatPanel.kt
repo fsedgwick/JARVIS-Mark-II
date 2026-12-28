@@ -181,6 +181,7 @@ fun ChatPanel(
     val uiState by viewModel.uiState.collectAsState()
 
     val isJarvisChat = task.id == BuiltInTaskId.LLM_CHAT
+    val workshop = if (isJarvisChat) com.google.ai.edge.gallery.ui.workshop.rememberWorkshop() else null
 
     val messages =
         uiState.messagesByModel[selectedModel.name] ?: listOf()
@@ -666,7 +667,13 @@ fun ChatPanel(
                 .imePadding()
         ) {
             if (isJarvisChat && viewModel is com.google.ai.edge.gallery.ui.llmchat.LlmChatViewModelBase) {
-                com.google.ai.edge.gallery.ui.llmchat.MemoryPanel(viewModel) { ttsController?.stopMemorySpeech() }
+                androidx.compose.foundation.layout.Row {
+                    androidx.compose.material3.TextButton(onClick = { workshop?.visible = true }) {
+                        androidx.compose.material3.Text("WORKSHOP")
+                    }
+                    com.google.ai.edge.gallery.ui.llmchat.MemoryPanel(viewModel) { ttsController?.stopMemorySpeech() }
+                }
+                workshop?.let { com.google.ai.edge.gallery.ui.workshop.Workshop(it) }
             }
             ChatTtsControlBanner(
                 ttsController = ttsController
@@ -701,7 +708,7 @@ fun ChatPanel(
                 selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized
             },
             onQuestion = { question ->
-                onSendMessage(
+                if (workshop?.command(question) != true) onSendMessage(
                     selectedModel,
                     listOf(
                         ChatMessageText(
@@ -1677,7 +1684,8 @@ fun ChatPanel(
 
                         ttsController?.stop()
 
-                        onSendMessage(selectedModel, it)
+                        val text = (it.singleOrNull() as? ChatMessageText)?.content
+                        if (text == null || workshop?.command(text) != true) onSendMessage(selectedModel, it)
 
                         curMessage = ""
 

@@ -9,6 +9,22 @@ import org.junit.Test
 
 class JarvisHandsFreeTest {
     @Test
+    fun quietFollowUpExpiresWithoutSendingButWakeAndSpokenQuestionsStayOpen() {
+        val activity = QuestionActivity()
+        activity.update(1000, "", 0.16f)
+        assertFalse(activity.idleAfterReply(2499, 1000, true))
+        assertTrue(activity.idleAfterReply(2500, 1000, true))
+        val delayed = QuestionActivity()
+        delayed.update(2499, "", 0.6f)
+        assertFalse(delayed.idleAfterReply(2500, 1000, true))
+        assertFalse(delayed.finished(2500, 1000, true))
+        assertFalse(activity.idleAfterReply(2500, 1000, false))
+        activity.update(2499, "what", 0.4f)
+        assertFalse(activity.idleAfterReply(2500, 1000, true))
+        assertFalse(activity.finished(2500, 1000, true))
+    }
+
+    @Test
     fun turnOffRequiresAnAddressedStandaloneCommand() {
         assertTrue(isTurnOffCommand("Jarvis turn off"))
         assertTrue(isTurnOffCommand("Hey, JARVIS, turn off!"))

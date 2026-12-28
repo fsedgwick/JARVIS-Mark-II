@@ -65,6 +65,9 @@ internal class QuestionActivity {
         }
     }
 
+    fun idleAfterReply(now: Long, started: Long, afterReply: Boolean): Boolean =
+        afterReply && lastActivity == null && now - started >= 1500L
+
     fun finished(now: Long, started: Long, followUp: Boolean): Boolean =
         (words.isEmpty() && shouldFinishListen(false, 0L, now - started, followUp)) ||
             shouldFinishListen(lastActivity != null, now - (lastActivity ?: started), now - started, followUp)
@@ -205,6 +208,7 @@ internal fun JarvisHandsFreeControls(
         }
 
         var activated = false
+        var afterReply = false
         var ownsSession = false
         var basicSession = false
         var failedAttempts = 0
@@ -229,6 +233,7 @@ internal fun JarvisHandsFreeControls(
 
                 if (listenAfterTap) {
                     activated = true
+                    afterReply = false
                     listenAfterTap = false
                 }
 
@@ -286,6 +291,7 @@ internal fun JarvisHandsFreeControls(
                                 ttsController.dismiss()
                                 latestStop()
                                 activated = true
+                                afterReply = false
                                 status = "LISTENING FOR YOUR QUESTION"
                                 recordingStarted = SystemClock.elapsedRealtime()
                             }
@@ -329,6 +335,12 @@ internal fun JarvisHandsFreeControls(
                             )
                         }
 
+                        val idle = activity.idleAfterReply(now, recordingStarted, afterReply)
+                        if (idle) {
+                            // No speech to flush. Cancel without sending or changing Last heard.
+                            viewModel.cancel()
+                            break
+                        }
                         if (activity.finished(now, recordingStarted, activated)) {
                             val live = state.transcript.trim()
                             viewModel.finishAndSend { transcript ->
@@ -429,13 +441,20 @@ internal fun JarvisHandsFreeControls(
                     SystemClock.elapsedRealtime() - recordingStarted < 7000
                 ) continue
 
-                lastHeard = transcript.ifBlank { "(No speech recognised)" }
+                if (transcript.none { it.isLetterOrDigit() }) {
+                    if (activated) JarvisWakeService.discardDraft()
+                    activated = false
+                    afterReply = false
+                    continue
+                }
+                lastHeard = transcript
 
                 val resolved = resolveJarvisQuestion(transcript, activated)
                 activated = resolved.activated
                 val question = resolved.question
 
-                if (activated && question.isNotBlank()) {
+                afterReply = activated && question.any { it.isLetterOrDigit() }
+                if (afterReply) {
 
                     // Stay activated for a fluent conversation: the next utterance is heard as a
                     // follow-up question without needing to repeat "Hey Jarvis", within the shorter
@@ -453,9 +472,6 @@ internal fun JarvisHandsFreeControls(
                     }
                     continue
 
-                } else if (activated && transcript.isBlank()) {
-                    JarvisWakeService.discardDraft()
-                    activated = false
                 }
 
                 delay(400)
