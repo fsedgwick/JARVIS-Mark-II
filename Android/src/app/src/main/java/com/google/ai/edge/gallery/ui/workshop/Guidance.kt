@@ -34,6 +34,10 @@ internal fun guidedCommand(text: String, open: Boolean): WorkshopAction? {
         return WorkshopAction("link",it[3].ifEmpty { "fixed" },it[1],it[2])
     }
     parse("(?:disconnect|detach|ungroup) (?:the )?(.+)")?.let { return WorkshopAction("unlink",target=it[1]) }
+    if (parse("(?:run|play) (?:the |a )?simulation")!=null) return WorkshopAction("start",amount=-1f)
+    parse("set (?:the )?(?:target )?weight (?:range )?(?:to |between )?([0-9]+) *(?:g|grams?)? (?:and|to) ([0-9]+) *(?:g|grams?)")?.let {
+        return WorkshopAction("limits",it[1],it[2])
+    }
     parse("(start|stop|reverse|test) (?:the |all )?(?:motors?|simulation|joints)(?: at ([0-9]+) *(?:%|percent)(?: speed)?)?")?.let {
         return WorkshopAction(if(it[1]=="test") "start" else it[1],amount=it[2].toFloatOrNull() ?: -1f)
     }
@@ -54,12 +58,24 @@ internal fun Project.adjust(a: WorkshopAction, index: Int): Pair<Project,String>
     when (a.verb) {
         "unlink" -> return copy(links=rest) to "Detached ${p.name}."
         "link" -> {
+            // "Attach a motor" also works as a virtual drive when there is no physical motor.
+            if (a.value=="motor" && a.direction.isEmpty() && a.link==null && p.shape in shaftLoads) {
+                val motors=parts.filter { it.shape=="Motor" }
+                if (motors.size>1) return this to "Name the motor, for example connect the wheel to motor 2."
+                if (motors.size==1) return adjust(WorkshopAction("link","fixed",p.name,motors.single().name),i)
+            }
             val parent = if (a.direction.isEmpty()) "" else parts.getOrNull(locate(a.direction))?.name
                 ?: return this to "Choose a parent part."
             if (parent==p.name || chain(parent).any { it.parent==p.name })
                 return this to "That would create a loop."
             val link = a.link ?: Link(p.name,parent,a.value)
-            return copy(links=rest+link,selected=i) to "Connected ${p.name} with a ${link.kind} joint."
+            val attached=copy(links=rest+link,selected=i)
+            val driver=parts.find { it.name==parent }
+            if (driver!=null && driver.shape in shaftSources && p.shape in shaftLoads && link.kind=="fixed") {
+                val mounted=attached.mount(driver,p) ?: return this to "That exceeds the bench limits."
+                return mounted to "Mounted ${p.name} on the ${driver.name} shaft."
+            }
+            return attached to "Connected ${p.name} with a ${link.kind} joint."
         }
         "bias" -> {
             val before = centre()
@@ -112,6 +128,10 @@ internal fun Project.transforms(name: String, seconds: Float): List<(Vertex)->Ve
         val child = parts.first { it.name==joint.child }
         val pivot = parts.find { it.name==joint.parent } ?: child
         val phase = seconds*joint.speed/100f
+        if (joint.kind=="motor" && child.shape in drives) {
+            if (child.name==name) return@mapNotNull null
+            return@mapNotNull child.outputTransform(phase)
+        }
         val value = if (joint.kind=="motor") phase*360 else sin(phase*2*PI.toFloat())*joint.limit
         val x = if(joint.axis=="x") value else 0f
         val y = if(joint.axis=="y") value else 0f
@@ -131,6 +151,10 @@ internal fun Project.transforms(name: String, seconds: Float): List<(Vertex)->Ve
 // Supply a drive for existing kits too, without overriding user-defined joints.
 internal fun Project.withDrives(): Project {
     var scene=this
+    for (part in parts.filter { it.shape in drives }) {
+        if (scene.links.none { it.child==part.name })
+            scene=scene.copy(links=scene.links+Link(part.name,"","motor","y"))
+    }
     for (base in parts.filter { it.role() in drives && it.kit.isNotEmpty() }) {
         val group=parts.filter { it.kit==base.kit }
         val axle=group.firstOrNull { it.role() in listOf("Rotor","Shaft") } ?: continue

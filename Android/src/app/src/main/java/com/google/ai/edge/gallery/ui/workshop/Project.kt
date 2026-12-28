@@ -15,6 +15,7 @@ internal data class Part(
     val material: String = "PLA",
     val rx: Float = 0f, val ry: Float = 0f, val rz: Float = 0f,
     val kit: String = "",
+    val output: Float = 0f,
     val ballast: Float = 0f,
 )
 
@@ -39,6 +40,7 @@ internal data class Project(
     val parts: List<Part> = emptyList(), val selected: Int = -1,
     val yaw: Float = -30f, val pitch: Float = 22f, val zoom: Float = 1f,
     val links: List<Link> = emptyList(),
+    val minimumGrams: Float? = null, val maximumGrams: Float? = null,
 ) {
     val current get() = parts.getOrNull(selected)
     fun change(edit: (Part) -> Part) = copy(parts = parts.mapIndexed { i, p ->

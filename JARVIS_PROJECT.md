@@ -247,3 +247,11 @@ Tablet checks include searching for a motor in portrait and landscape with the k
 Drag a part with Snap on (the default). Faint guides mark the bench centre. Cyan guides through the moving part turn green within 10 dp of the bench centre or a stationary part’s projected centre on each axis. Near a top, bottom, left or right placement, the whole part snaps to the matching 3D bounding envelope and depth, using the same rules as voice placement. This is alignment assistance, without collision detection or permanent joints. Linked descendants move with their parent and are excluded as targets. Tap Snap or say “Turn off snapping” for free movement. Undo restores the pre-drag scene. Check on a tablet at different zoom levels and camera angles.
 
 Workshop Foam uses an estimated EVA density of 50 kg/m³. Real grades vary. Select Foam in Edit, or say “Add a foam cube” or “Make it out of EVA foam”. Material searches target EVA foam sheets.
+
+### Single hardware components and simulation
+
+New mechanical hardware uses one selectable part per component, with internal geometry and an optional output position. Existing saved kits keep their individual pieces. Arm, table, tower, rocket and bridge remain editable multi-part templates. The ten additional catalogue entries are Gear, Sprocket, Pulley, Flywheel, Piston, Spool, Nut, Pipe, Flange and Battery.
+
+Add a motor and a wheel. Say “Connect the wheel to the motor” or select the wheel and choose Joints → Mount on Motor. Run simulation previews linked motion, rotating shafts, servo sweeps, stepped rotation, fans, claw movement, pistons and arm lifts. Passive parts require a drive or moving joint. Motor shafts use local Y, so rotate the housing to orient them. Stop restores the editing pose. This preview does not solve collisions, automatic gear meshing, electrical circuits or load capacity.
+
+Weight sets optional minimum and maximum grams saved per project. “Set target weight between 100 and 200 grams” and “Run simulation” work by voice. Weight warnings compare estimated mass including virtual weight with that range. Hardware uses approximate fill fractions and the selected material density, not manufacturer specifications. Verify actual masses and motor ratings independently.

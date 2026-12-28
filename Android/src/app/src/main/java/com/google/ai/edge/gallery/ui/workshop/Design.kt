@@ -48,7 +48,7 @@ internal val Part.grams: Float get() {
         "Ring" -> PI/4*(1-.6*.6)
         "Cone" -> PI/12
         "Pyramid" -> 1.0/3
-        else -> 1.0
+        else -> hardwareSizes[shape]?.fill ?: 1.0
     }
     return (width*height*depth*(MM/10).pow(3)*fraction*density.getValue(material)).toFloat() + ballast
 }

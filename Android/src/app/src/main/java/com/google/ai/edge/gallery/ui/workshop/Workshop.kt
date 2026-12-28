@@ -102,6 +102,7 @@ internal class WorkshopState(
 
     var guided by mutableStateOf(false)
     var building by mutableStateOf(false)
+    var weightDialog by mutableStateOf(false)
     var running by mutableStateOf(false)
     var history: () -> List<String> = { emptyList() }
     var plan: suspend (List<String>) -> String = { "" }
@@ -295,16 +296,27 @@ internal class WorkshopState(
                 report("Ready to edit.",voice)
             }
             "draft" -> draft(voice)
+            "limits" -> {
+                val low=action.value.toFloatOrNull()
+                val high=action.target.toFloatOrNull()
+                if (low==null || high==null || !low.isFinite() || !high.isFinite() || low<0 || high<=low)
+                    return report("Use two gram values with the maximum above the minimum.",voice)
+                previous=p
+                project=p.copy(minimumGrams=low,maximumGrams=high)
+                weightDialog=false
+                report(project.weightCheck(),voice)
+            }
             "start" -> {
+                if (p.parts.isEmpty()) return report("Add a part first.",voice)
                 val powered=p.withDrives()
-                if (powered.links.none { it.kind!="fixed" }) return report("Add a moving joint first.",voice)
+                if (!powered.hasFreeArm() && powered.links.none { it.kind!="fixed" }) return report(p.weightCheck()+" Static design. Add a drive or moving joint.",voice)
                 if (action.amount>=0) {
                     if (action.amount !in 1f..100f) return report("Choose 1 to 100 percent.",voice)
                     project=powered.copy(links=powered.links.map { it.copy(speed=if(it.speed<0) -action.amount else action.amount) })
-                } else project=powered
+                }
                 if (p!=project) previous=p
                 running=true
-                report("Preview running. Tap the model to stop.",voice)
+                report("Simulation running. "+p.weightCheck()+" Motion preview only.",voice)
             }
             "stop" -> report("Preview stopped.",voice)
             "close" -> { visible = false; project = saved; name = savedName; previous = null; report("Workshop closed.",voice) }
@@ -415,6 +427,10 @@ internal fun Workshop(state: WorkshopState) {
                         Text(state.message, Modifier.heightIn(max=88.dp).verticalScroll(rememberScrollState()), color=cyan, fontSize=13.sp)
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment=Alignment.CenterVertically) {
+                        Button(onClick={ state.act(WorkshopAction(if(state.running) "stop" else "start",amount=-1f)) }) {
+                            Text(if(state.running) "Stop simulation" else "Run simulation")
+                        }
+                        TextButton(onClick={ state.weightDialog=true }) { Text("Weight",color=cyan) }
                         if (!state.guided) TextButton(onClick={ act("guide") }) { Text("Guided edit",color=cyan) }
                         TextButton(onClick={ act("snap",if (state.snapping) "off" else "on") }) {
                             Text(if (state.snapping) "Snap on" else "Snap off",color=if(state.snapping) cyan else Color.White)
@@ -452,6 +468,7 @@ internal fun Workshop(state: WorkshopState) {
                 }
             }
         }
+        if (state.weightDialog) WeightDialog(state)
         state.confirm?.let { pending ->
             val overwrite = pending.verb == "save"
             AlertDialog(onDismissRequest = { state.confirm = null },
@@ -599,7 +616,11 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
         }
     }
     val time=if(state.running) elapsed else null
-    val faces = remember(p, time) { p.faces(time) }
+    val preview = remember(p,state.running) { if(state.running) p.withDrives() else p }
+    val faces = remember(preview, time) {
+        val frame=if(time!=null && preview.hasFreeArm()) preview.previewArms(time) else preview
+        frame.faces(time)
+    }
     val latestFaces by rememberUpdatedState(faces)
     var dragging by remember { mutableStateOf(false) }
     var alignment by remember { mutableStateOf<SnapResult?>(null) }
@@ -692,7 +713,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             drawCircle(cyan.copy(alpha = .14f), size.minDimension*.41f, style = Stroke(1.dp.toPx()))
             faces.forEach { face ->
                 val part = p.parts[face.index]
-                val rgb = Color(colours.getValue(part.colour))
+                val rgb = Color(colours.getValue(face.tint ?: part.colour))
                 val path = Path()
                 face.vertices.forEachIndexed { i, point ->
                     val x = center.x + point.x*scale
@@ -831,6 +852,13 @@ private fun JointControls(state: WorkshopState) {
     var joint by remember(part.name,existing,scene.parts.map { it.name }) {
         mutableStateOf(existing ?: Link(part.name,"","motor"))
     }
+    if (part.shape in shaftLoads) {
+        for (driver in scene.parts.filter { it!=part && it.shape in shaftSources }) {
+            TextButton(onClick={state.act(WorkshopAction("link","fixed",part.name,driver.name))}) {
+                Text("Mount on ${driver.name}",color=cyan)
+            }
+        }
+    }
     Text("Move ${part.name} relative to",color=cyan)
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         for (name in listOf("")+scene.parts.map { it.name }.filter { it!=part.name }) {
@@ -867,4 +895,27 @@ private fun JointControls(state: WorkshopState) {
             Text(if(state.running) "Stop" else "Test joints",color=cyan)
         }
     }
+}
+
+@Composable
+private fun WeightDialog(state: WorkshopState) {
+    val p=state.project
+    var low by remember { mutableStateOf(p.minimumGrams?.toString().orEmpty()) }
+    var high by remember { mutableStateOf(p.maximumGrams?.toString().orEmpty()) }
+    val min=low.toFloatOrNull()
+    val max=high.toFloatOrNull()
+    val valid=min!=null && max!=null && min.isFinite() && max.isFinite() && min>=0 && max>min
+    AlertDialog(
+        onDismissRequest={state.weightDialog=false},
+        title={Text("Target weight")},
+        text={
+            Column {
+                Text("Estimated ${p.total.fmt()} g including virtual weight. Hardware uses approximate material volume. This checks your target range only, not motor capacity.")
+                OutlinedTextField(low,{low=it},label={Text("Minimum (g)")},singleLine=true)
+                OutlinedTextField(high,{high=it},label={Text("Maximum (g)")},singleLine=true)
+            }
+        },
+        confirmButton={TextButton(enabled=valid,onClick={state.act(WorkshopAction("limits",low,high))}) { Text("Apply") }},
+        dismissButton={TextButton(onClick={state.weightDialog=false}) { Text("Cancel") }}
+    )
 }
