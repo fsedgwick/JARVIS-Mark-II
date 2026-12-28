@@ -241,3 +241,7 @@ While Workshop is open, user turns stay in Workshop. Known edits use the command
 The parts panel chooses its layout by width so a keyboard height change keeps the same search field. Search remains above the scrolling results. The four grips scale proportionally about the part centre and the circular grip turns around Z. Use Edit for independent dimensions and other axes. Chat and Workshop handle complete, two-number arithmetic expressions locally. More complex maths still relies on the model.
 
 Tablet checks include searching for a motor in portrait and landscape with the keyboard open, trying several voice edits, asking about the selected part, dragging each grip and undoing, and asking what 157 multiplied by 23 is (3611).
+
+### Workshop snapping
+
+Drag a part with Snap on (the default). Faint guides mark the bench centre. Cyan guides through the moving part turn green within 10 dp of the bench centre or a stationary part’s projected centre on each axis. Near a top, bottom, left or right placement, the whole part snaps to the matching 3D bounding envelope and depth, using the same rules as voice placement. This is alignment assistance, without collision detection or permanent joints. Linked descendants move with their parent and are excluded as targets. Tap Snap or say “Turn off snapping” for free movement. Undo restores the pre-drag scene. Check on a tablet at different zoom levels and camera angles.
