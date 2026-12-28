@@ -43,6 +43,12 @@ internal fun Project.faces(seconds: Float? = null): List<Face> {
                 val light = (nx*.45f + ny*.7f - nz*.55f) / sqrt(nx*nx + ny*ny + nz*nz)
                 faces += Face(index, listOf(a,b,c,d), (.48f + light*.5f).coerceIn(.28f,1f),piece.colour)
             }
+            val carving=piece.carving
+            if (carving!=null) {
+                fun mapped(v: Vertex)=point(v.x,v.y,v.z)
+                for ((a,b,c,d) in carving.solid.faces) quad(mapped(a),mapped(b),mapped(c),mapped(d))
+                return
+            }
             if (piece.shape == "Triangle") {
                 fun rim(z: Float) = listOf(point(-1f,-1f,z), point(1f,-1f,z), point(0f,1f,z))
                 val front = rim(1f)

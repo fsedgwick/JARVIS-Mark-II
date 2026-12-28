@@ -15,11 +15,19 @@ internal data class Part(
     val material: String = "PLA",
     val rx: Float = 0f, val ry: Float = 0f, val rz: Float = 0f,
     val kit: String = "",
+    val carving: Carving? = null,
     val output: Float = 0f,
     val ballast: Float = 0f,
 )
 
 internal val colours = linkedMapOf(
+    "black" to 0xff191b20, "white" to 0xfffafafa, "grey" to 0xff898e96,
+    "brown" to 0xff88492b, "purple" to 0xff9749ef, "orange" to 0xffff831f,
+    "pink" to 0xffff79b5, "yellow" to 0xffffdf23, "teal" to 0xff008b87,
+    "navy" to 0xff213675, "maroon" to 0xff821338, "lime" to 0xffb7f438,
+    "beige" to 0xffead9b6, "bronze" to 0xffcd7f32, "violet" to 0xffb677ff,
+    "turquoise" to 0xff39dfbf, "magenta" to 0xffe63bc7, "olive" to 0xff828635,
+    "coral" to 0xffff7865, "lavender" to 0xffc2b5f4, "indigo" to 0xff5839a6,
     "cyan" to 0xff29dfff, "silver" to 0xffbdd3ec, "gold" to 0xffffb447,
     "red" to 0xffff5266, "green" to 0xff43e8a8, "blue" to 0xff507cff,
 )
@@ -110,6 +118,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     val text = input.trim().trimStart(',', '.', ':', '!', '?', '–', '-', ' ').trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
         .replaceFirst(Regex("(?i)^(?:(?:hey |okay )?jarvis[, ]+)?(?:(?:okay|ok|please|now|then|can you|could you|would you|i want you to|go ahead and|and)[, ]+)*"), "")
         .replaceFirst(Regex("(?i)[,. ]+(?:make sure .*evenly|evenly|centred|centered|please|for me|right now)$"), "")
+    if (open && text.endsWith(" gray",true)) return workshopCommand(text.dropLast(4)+"grey",true)
     guidedCommand(text.lowercase(), open)?.let { return it }
     fun groups(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues
     fun match(pattern: String) = groups(pattern)?.last()

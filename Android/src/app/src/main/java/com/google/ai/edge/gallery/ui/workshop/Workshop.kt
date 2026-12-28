@@ -41,6 +41,11 @@ internal class WorkshopState(
 ) {
     var searchFocused by mutableStateOf(false)
     var search by mutableStateOf("")
+    var brush by mutableStateOf("Cursor")
+    var paint by mutableStateOf("purple")
+    var diameter by mutableFloatStateOf(15f)
+    var through by mutableStateOf(false)
+    val drawing get() = tool=="Tools" && brush!="Cursor"
     var snapping by mutableStateOf(true)
     var tool by mutableStateOf("Add")
     var transition by mutableStateOf<Transition?>(null)
@@ -74,6 +79,22 @@ internal class WorkshopState(
     var checking by mutableStateOf(false)
     private var lookup: Job? = null
     private var pendingVoice = false
+
+    fun stamp(face: Face,x: Float,y: Float) {
+        if (building || saving || !unlocked()) return
+        cancelAdvice()
+        val scene=project
+        if (brush=="Paint") {
+            project=scene.copy(selected=face.index).change { it.copy(colour=paint) }
+            if (project.parts!=scene.parts) previous=scene
+            message="Painted ${project.current?.name} $paint"
+        } else if (brush=="Crater") {
+            val (result,notice)=scene.carve(face,x,y,diameter,through)
+            if (result!=scene) previous=scene
+            project=result
+            message=notice
+        }
+    }
 
     fun updatePart(edit: (Part) -> Part) {
         previous = project
@@ -287,6 +308,11 @@ internal class WorkshopState(
         if (action.verb!="reverse") running=false
         if (action.verb in listOf("close","new","open")) endSession()
         when (action.verb) {
+            "brush" -> {
+                tool="Tools"
+                brush=action.value
+                report("$brush tool selected.",voice)
+            }
             "snap" -> {
                 snapping = action.value=="on"
                 report("Snapping ${action.value}.",voice)
@@ -437,7 +463,7 @@ internal fun Workshop(state: WorkshopState) {
                         }
                         TextButton(onClick={ act("undo") }) { Text("Undo",color=cyan) }
                         TextButton(onClick={ act("balance") }) { Text("Balance",color=cyan) }
-                        TextButton(onClick={ act("shop") }) { Text("Buy materials",color=cyan) }
+                        TextButton(onClick={ act("shop") }) { Text("Buy parts",color=cyan) }
                         Text("${state.project.extents}  •  ~${state.project.total.fmt()} g model",color=cyan)
                     }
                 }
@@ -491,7 +517,7 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
     LaunchedEffect(tab,query) { scroll.scrollTo(0) }
     Column(modifier.padding(horizontal = 8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            for (label in listOf("Add","Edit","Motion","Joints","Parts")) {
+            for (label in listOf("Add","Tools","Edit","Motion","Joints","Parts")) {
                 TextButton(onClick={focus.clearFocus(); state.tool=label}) {
                     Text(if (label=="Add") "Add part" else label,color=if(tab==label) cyan else Color.White)
                 }
@@ -505,7 +531,7 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
                 colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White))
         }
         Column(Modifier.verticalScroll(scroll)) {
-        if (tab=="Joints") JointControls(state) else if (tab=="Add") {
+        if (tab=="Tools") DrawingTools(state) else if (tab=="Joints") JointControls(state) else if (tab=="Add") {
             val results = remember(query) { searchParts(query) }
             if (results.isEmpty()) Text("No matches • Try a shape or mechanism")
             for (row in results.chunked(3)) {
@@ -544,6 +570,7 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
         val part = requireNotNull(p.current)
         Text("${part.name}   •   ${part.material}   •   ~${part.grams.fmt()} g", color=cyan)
         if (part.material=="Foam") Text("EVA foam estimate • 50 kg/m³",color=cyan)
+        part.carving?.let { Text("${it.cuts.size} cuts • ${((1-it.solid.remaining)*100).fmt()}% removed",color=cyan) }
         if (part.ballast>0) Text("Includes ${part.ballast.fmt()} g virtual weight",color=cyan)
         Text(dimensions(part.width,part.height,part.depth),fontSize=13.sp)
         Row {
@@ -635,10 +662,11 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                     val start = state.project
                     val scale = minOf(size.width, size.height)*start.zoom/5f
                     val handles=latestFaces.handles(start.selected,Offset(size.width/2f,size.height/2f),scale,density)
-                    val grip=handles?.hit(down.position,21.dp.toPx())
-                    val hit = latestFaces.lastOrNull {
+                    val grip=if(state.drawing) null else handles?.hit(down.position,21.dp.toPx())
+                    val tapped = latestFaces.lastOrNull {
                         it.contains((down.position.x-size.width/2f)/scale,(down.position.y-size.height/2f)/scale)
-                    }?.index ?: -1
+                    }
+                    val hit=tapped?.index ?: -1
                     val targets = if (hit >= 0 && grip==null && state.snapping && scale>0f)
                         SnapTargets(start.copy(selected=hit),10.dp.toPx()/scale) else null
                     var orbit = false
@@ -656,7 +684,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                             if (moved && (dragging || event.changes.any { it.pressed })) {
                                 if (!orbit && handles!=null && grip!=null) {
                                     state.project=start.change { handles.transform(it,grip,delta) }
-                                } else if (!orbit && hit >= 0) {
+                                } else if (!orbit && hit >= 0 && !state.drawing) {
                                     dragging = true
                                     overBin = touch.x in size.width-bin..size.width.toFloat() && touch.y in 0f..bin
                                     val raw = start.parts[hit].drag(delta.x/scale,delta.y/scale,start.yaw,start.pitch)
@@ -681,9 +709,12 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                                 state.previous=start
                                 state.message=if (grip==handles?.rotate) "Part rotated" else "Part resized"
                             }
+                        } else if (!moved && state.drawing && tapped!=null) {
+                            if (state.project==start) state.stamp(tapped,(down.position.x-size.width/2f)/scale,
+                                (down.position.y-size.height/2f)/scale)
                         } else if (!moved) {
                             state.project = start.copy(selected=hit)
-                            if (hit>=0 && state.tool!="Motion") state.tool="Edit"
+                            if (hit>=0 && state.tool !in listOf("Motion","Tools")) state.tool="Edit"
                         }
                         if (dragging) {
                             state.previous = start
@@ -713,7 +744,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             drawCircle(cyan.copy(alpha = .14f), size.minDimension*.41f, style = Stroke(1.dp.toPx()))
             faces.forEach { face ->
                 val part = p.parts[face.index]
-                val rgb = Color(colours.getValue(face.tint ?: part.colour))
+                val rgb = Color(paintValue(face.tint ?: part.colour))
                 val path = Path()
                 face.vertices.forEachIndexed { i, point ->
                     val x = center.x + point.x*scale
@@ -724,7 +755,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 val shade = face.shade
                 drawPath(path, Color(rgb.red*shade, rgb.green*shade, rgb.blue*shade))
                 val selected = face.index == p.selected
-                drawPath(path, if (selected) Color.White.copy(alpha = if (part.shape == "Cube") .9f else .24f)
+                if (part.carving==null) drawPath(path, if (selected) Color.White.copy(alpha = if (part.shape == "Cube") .9f else .24f)
                     else rgb.copy(alpha = .34f), style = Stroke(if (selected) 1.4f else 1f))
             }
             val view = BenchView(p.yaw,p.pitch)
@@ -760,7 +791,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 Text(if (overBin) "Drop" else "🗑 Bin", color=Color.White)
             }
         }
-        if (!state.running && !dragging && p.current!=null) {
+        if (!state.drawing && !state.running && !dragging && p.current!=null) {
             Canvas(Modifier.fillMaxSize()) {
                 val handles=faces.handles(p.selected,center,size.minDimension*p.zoom/5,density) ?: return@Canvas
                 val corners=handles.corners
@@ -790,7 +821,8 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             alignment?.dock!=null -> "Snap • ${alignment?.dock}"
             alignment?.alignedX==true || alignment?.alignedY==true -> "Centre aligned"
             else -> "Drop in bin to remove"
-        } else if (p.current!=null && !state.running) "Corners resize • Circle rotates" else "${p.parts.size} parts • ${(p.zoom*100).toInt()}% • Gold dot = centre of mass", Modifier.align(Alignment.BottomStart).padding(12.dp),
+        } else if (state.drawing && !state.running) "Tap to apply • ${state.brush}"
+        else if (p.current!=null && !state.running) "Corners resize • Circle rotates" else "${p.parts.size} parts • ${(p.zoom*100).toInt()}% • Gold dot = centre of mass", Modifier.align(Alignment.BottomStart).padding(12.dp),
             color = cyan, fontSize = 11.sp)
     }
 }
@@ -809,7 +841,7 @@ private fun Shopping(state: WorkshopState, modifier: Modifier) {
             }
             TextButton(onClick={ state.shopping=false }) { Text("Bench",color=cyan) }
         }
-        Text("Solid volumes only. Allow for waste, stock sizes, tax and delivery. Search prices may be stale.")
+        Text("Estimated finished weight. Allow for waste and stock sizes. Tool links are suggestions for raw stock only. Check material compatibility and use eye protection.")
         val supplies = state.project.supplies(state.market)
         val rates = remember(state.market) { mutableStateMapOf<String,String>() }
         supplies.forEach { item ->
@@ -827,6 +859,11 @@ private fun Shopping(state: WorkshopState, modifier: Modifier) {
                     TextButton(onClick={ visit(item.localSupplier) }) { Text("Bunnings",color=cyan) }
                 }
                 TextButton(onClick={ visit(item.compare) }) { Text("Compare shops",color=cyan) }
+            }
+            val stock=state.project.parts.filter { it.material==item.material && it.shape in carveable }
+            if (stock.isNotEmpty()) {
+                Text("Tools for ${item.material}",color=cyan)
+                ToolLinks(item,stock.any { it.carving!=null || it.shape=="Ring" },::visit)
             }
             OutlinedTextField(rates[item.material].orEmpty(), { value ->
                 if (value.matches(Regex("[0-9]{0,6}([.][0-9]{0,2})?"))) rates[item.material]=value
