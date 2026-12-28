@@ -62,11 +62,7 @@ internal class WorkshopState(
     var awaitSpeech: suspend () -> Boolean = { true }
     var previous by mutableStateOf<Project?>(null)
     var shopping by mutableStateOf(false)
-    var market by mutableStateOf(when (java.util.Locale.getDefault().country) {
-        "AU" -> Market.AU
-        "US" -> Market.US
-        else -> Market.UK
-    })
+    var market by mutableStateOf(Market.AU)
     var listings by mutableStateOf<Map<String, com.google.ai.edge.gallery.ui.llmchat.WebHit>>(emptyMap())
     var checking by mutableStateOf(false)
     private var lookup: Job? = null
@@ -488,8 +484,11 @@ private fun Shopping(state: WorkshopState, modifier: Modifier) {
                     Text("Amazon • ${item.price(listing)}   ${listing.title}",color=Color.White)
                 }
             } else Text(if (state.checking) "Checking…" else "No reliable listing price")
-            Row {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(onClick={ visit(item.amazon) }) { Text("Find on Amazon",color=cyan) }
+                if (state.market == Market.AU) {
+                    TextButton(onClick={ visit(item.localSupplier) }) { Text("Bunnings",color=cyan) }
+                }
                 TextButton(onClick={ visit(item.compare) }) { Text("Compare shops",color=cyan) }
             }
             OutlinedTextField(rates[item.material].orEmpty(), { value ->

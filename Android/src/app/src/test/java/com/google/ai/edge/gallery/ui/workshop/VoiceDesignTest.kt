@@ -10,6 +10,7 @@ class VoiceDesignTest {
         val disk = ProjectLibrary(file)
         var unlocked = true
         val state = WorkshopState(disk,this) { unlocked }
+        assertEquals(Market.AU,state.market)
         val heard = mutableListOf<String>()
         val finish = kotlinx.coroutines.CompletableDeferred<Boolean>()
         state.speak = {
@@ -128,6 +129,11 @@ class VoiceDesignTest {
         assertNull(s.price(hit.copy(snippet="£10.50 £20.50")))
         assertNull(s.price(hit.copy(title="ABS 1kg")))
         assertNull(s.price(hit.copy(title="PLA 2kg")))
-        assertNull(s.copy(market=Market.AU).price(hit))
+        val au = s.copy(market=Market.AU)
+        assertNull(au.price(hit))
+        assertTrue(au.amazon.startsWith("https://www.amazon.com.au/"))
+        val listing = hit.copy(url="https://www.amazon.com.au/dp/ABCD",snippet="AUD $29.95")
+        assertEquals("$29.95",au.price(listing))
+        assertNull(au.price(listing.copy(snippet="US$19.99")))
     }
 }
