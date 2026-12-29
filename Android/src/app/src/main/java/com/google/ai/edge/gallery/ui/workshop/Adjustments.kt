@@ -77,9 +77,9 @@ internal fun adjustment(body: String): WorkshopAction? {
 
 private val allowed = setOf("add","size","increment","delta","place","move","colour","material","turn","scale","rotate","link","grip","lift","swing","drive")
 internal fun Project.editPrompt(request:String,previous:String) = """
-    Translate the user's requested change to ONE Workshop command. No commentary. If uncertain return UNKNOWN.
-    Use only the exact part names below. Keep all measurements and directions. Never guess a missing target.
-    Selected: ${current?.name ?: "none"}. Parts: ${parts.joinToString { it.name }}.
+    Translate the user's requested change to one to ten Workshop commands, one per line. No commentary. If uncertain return UNKNOWN.
+    Build unfamiliar objects from available shapes. Start with the main part and position the others relative to it. Use exact part names or it for the last addition. Keep all measurements and directions. Never guess a missing target.
+    Selected: ${current?.name ?: "none"}. Parts in mm: ${parts.joinToString { it.name+" "+it.shape+" "+dimensions(it.width,it.height,it.depth) }}.
     Commands: add a SHAPE, move NAME left by 5 mm, make NAME 10 mm wide, make NAME thinner by 2 mm,
     rotate NAME 45 degrees, make NAME red, make NAME steel, place NAME on top of NAME, connect NAME to NAME.
     Shapes: ${shapes.joinToString()}. Materials: ${density.keys.joinToString()}. Colours: ${colours.keys.joinToString()}.
@@ -88,9 +88,18 @@ internal fun Project.editPrompt(request:String,previous:String) = """
 """.trimIndent()
 
 internal fun Project.proposedEdit(line:String): WorkshopAction? {
-    if (line.length !in 1..160 || '\n' in line || '\r' in line) return null
-    val step=workshopCommand(line,true) ?: return null
-    if (step.verb !in allowed || !step.amount.isFinite() || kotlin.math.abs(step.amount)>1000f) return null
+    if (line.length !in 1..1600) return null
+    val commands=line.lines().filter { it.isNotBlank() }.map {
+        it.trim().replaceFirst(Regex("""^(?:[-*]|[0-9]+[.)])\s+"""),"").trimEnd('.')
+    }
+    if (commands.size !in 1..10) return null
+    for (command in commands) {
+        if (command.length>160) return null
+        val step=workshopCommand(command,true) ?: return null
+        if (step.verb !in allowed || !step.amount.isFinite() || kotlin.math.abs(step.amount)>1000f) return null
+    }
+    val step=workshopCommand(commands.joinToString(" then "),true) ?: return null
+    if (commands.size>1 && step.verb!="sequence") return null
     val next=edit(step).first
     if (next.parts==parts && next.links==links) return null
     return step

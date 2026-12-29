@@ -161,7 +161,7 @@ internal class WorkshopState(
         message=if(editing) "Checking the requested edit…" else "Reviewing the current design…"
         advice=scope.launch {
             val response=try {
-                withTimeoutOrNull(if(editing) 15000L else 45000L) { answer(prompt) }.orEmpty().trim()
+                withTimeoutOrNull(if(editing) 45000L else 45000L) { answer(prompt) }.orEmpty().trim()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ""
@@ -196,6 +196,7 @@ internal class WorkshopState(
         if (confirm?.verb=="proposal") confirm=null
         proposedScene=null
         exchange=""
+        lastRequest=""
         planning?.cancel()
         building=false
         guided=false
@@ -222,7 +223,8 @@ internal class WorkshopState(
             if (snapshot!=project || title!=name || saving) return@launch report("The project changed. Please try again.",voice)
             val (result, skipped) = draftFrom(output.lines())
             val fallback=result.parts.isEmpty()
-            val next=if (fallback && !output.trim().equals("NONE",true)) draftFrom(suggestedParts(dialogue)).first else result
+            val local=if (fallback && !output.trim().equals("NONE",true)) describedAssembly(dialogue) else null
+            val next=local ?: if (fallback && !output.trim().equals("NONE",true)) draftFrom(suggestedParts(dialogue)).first else result
             if (next.parts.isEmpty()) return@launch report("I need a starting shape. Try saying add a cylinder.",voice)
             exchange=""
             project=next
@@ -232,6 +234,7 @@ internal class WorkshopState(
             savedName=""
             tool="Parts"
             val note=when {
+                local!=null -> "I used your last matching description. Please check the layout."
                 fallback -> "I could only match part names. Check their placement."
                 skipped>0 -> "I skipped $skipped unsupported or unchanged steps."
                 else -> "Please check the layout."
@@ -267,6 +270,9 @@ internal class WorkshopState(
         }
     }
 
+    var lastRequest by mutableStateOf("")
+        private set
+
     fun command(text: String, voice: Boolean = false): Boolean {
         val command = if (visible && savedName.isNotEmpty()) {
             text.replace(Regex("(?i) (?:to|in|on) (?:the )?project " + Regex.escape(savedName) + "[.!?]*$"),"")
@@ -275,18 +281,33 @@ internal class WorkshopState(
             Regex("(?i) (?:to|into|in|on) (?:(?:my|this|the|our|the current) )?(?:project|design|model|workshop|workspace|workbench|scene)(?: please)?$"), ""
         ) else command
         val body=requestBody(cleaned)
-        val editing=visible && wantsEdit(body)
+        val spoken = spokenBuild(requestBody(command),visible)
+        val build=openingBuild(requestBody(command))
+        val editing=build!=null || (visible && editIntent(body))
         val compound=body.replace(Regex("""[,]? and (?=(?:make|move|rotate|paint|add|change|set|adjust|increase|reduce|decrease|resize|connect) )""")," then ")
         val adviceOnly=visible && Regex("""^(?:how (?:can|do|would|should) i|should i|tell me how|explain|don't|do not|what if|what would)\b""").containsMatchIn(body)
         val action=when {
             adviceOnly -> null
             visible && confirm?.verb=="proposal" && body in setOf("yes","yes please","apply","do it","yes do it") -> WorkshopAction("confirm")
             visible && confirm?.verb=="proposal" && body in setOf("no","no thanks") -> WorkshopAction("cancel")
+            spoken!=null -> spoken
+            build!=null && workshopCommand(command,visible)?.verb!="draft" -> null
             editing && compound!=body -> workshopCommand(compound,true)
             else -> workshopCommand(command,visible)
                 ?: cleaned.takeIf { it!=command }?.let { workshopCommand(it,true) }
                 ?: body.takeIf { editing }?.let { workshopCommand(it,true) }
         }?.takeUnless { editing && it.verb=="measure" && !body.startsWith("give") }
+        if (action==null && build!=null && unlocked() && !building && !saving && confirm==null) {
+            visible=true
+            if (voice) guided=true
+            lastRequest=text.take(500)
+            cancelAdvice()
+            ask(build,voice,true)
+            return true
+        }
+        if (unlocked() && (visible || action!=null) && confirm==null && !building) {
+            lastRequest=text.take(500)
+        }
         if (visible && unlocked() && !building && confirm==null) {
             project.partAnswer(command)?.let {
                 cancelAdvice()
@@ -335,6 +356,7 @@ internal class WorkshopState(
             return act(step,voice=voice)
         }
         transition = null
+        if (!visible && voice && action.verb in setOf("add","sequence")) guided=true
         visible = true
         val value = action.value.trim().ifEmpty { if (action.verb == "save") name.trim() else "" }
         val key = library.keys.find { it.equals(value, true) }
@@ -435,7 +457,10 @@ internal class WorkshopState(
                 }
             }
             "reset" -> { project = p.copy(yaw=-30f,pitch=22f,zoom=1f); report("View reset.",voice) }
-            "show" -> report("Workshop ready, sir.",voice)
+            "show" -> {
+                if (voice) guided=true
+                report("Workshop ready, sir.",voice)
+            }
             "projects" -> { libraryOpen = true; report("${library.size} saved projects.",voice) }
             "shop" -> shop(voice)
             "undo" -> {
@@ -490,6 +515,7 @@ internal fun Workshop(state: WorkshopState) {
     val export = rememberExport(state)
     val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (!state.visible || life != Lifecycle.State.RESUMED) return
+    var correction by remember { mutableStateOf<String?>(null) }
     DisposableEffect(state) { onDispose { state.endSession() } }
     fun act(verb: String, value: String = "") = state.act(WorkshopAction(verb, value))
     Dialog(onDismissRequest = { act("close") }, properties = DialogProperties(
@@ -502,6 +528,7 @@ internal fun Workshop(state: WorkshopState) {
                 if (!compact) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("JARVIS  /  3D", color = cyan, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick={ correction=state.lastRequest }) { Text("Command",color=cyan) }
                         if (state.guided) TextButton(onClick={ act("finish") }) { Text("Finish",color=cyan) }
                         TextButton(onClick = { state.shopping = false; state.libraryOpen = !state.libraryOpen }) {
                             Text(if (state.libraryOpen) "Bench" else "Projects", color = cyan)
@@ -518,6 +545,10 @@ internal fun Workshop(state: WorkshopState) {
                             Text(if (state.saving) "Saving…" else if (state.dirty) "Save •" else "Save", color = cyan)
                         }
                     }
+                    if (state.lastRequest.isNotBlank()) Text("Heard • "+state.lastRequest,
+                        Modifier.fillMaxWidth().clickable { correction=state.lastRequest },
+                        color=Color.LightGray, fontSize=13.sp, maxLines=1,
+                        overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if (state.message.isNotBlank()) key(state.message) {
                         Text(state.message, Modifier.heightIn(max=88.dp).verticalScroll(rememberScrollState()), color=cyan, fontSize=13.sp)
                     }
@@ -563,12 +594,23 @@ internal fun Workshop(state: WorkshopState) {
                 }
             }
         }
+        correction?.let { input ->
+            AlertDialog(onDismissRequest={ correction=null },
+                title={ Text("Workshop command") },
+                text={ OutlinedTextField(input,{ correction=it.take(500) },
+                    label={ Text("New command or correction") },maxLines=5,
+                    supportingText={ Text("Runs as a new command. Undo the last edit first if needed.") }) },
+                confirmButton={ TextButton(enabled=input.isNotBlank() && !state.building && !state.saving,
+                    onClick={ correction=null; state.command(input.trim()) }) { Text("Run") } },
+                dismissButton={ TextButton(onClick={ correction=null }) { Text("Cancel") } })
+        }
         if (state.weightDialog) WeightDialog(state)
         state.confirm?.let { pending ->
             val proposal = pending.verb=="proposal"
             val overwrite = pending.verb == "save"
             AlertDialog(onDismissRequest = { state.confirm = null },
-                title = { Text(if (proposal) "Apply edit? ${pending.value}" else if (overwrite) "Replace ${pending.value}?" else "Discard unsaved changes?") },
+                text = { if (proposal) Text(pending.value,Modifier.verticalScroll(rememberScrollState())) },
+                title = { Text(if (proposal) "Apply these changes?" else if (overwrite) "Replace ${pending.value}?" else "Discard unsaved changes?") },
                 confirmButton = { TextButton(onClick = {
                     act("confirm")
                 }) { Text(if (proposal) "Apply" else if (overwrite) "Replace" else "Discard") } },
