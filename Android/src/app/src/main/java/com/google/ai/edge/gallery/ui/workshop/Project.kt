@@ -19,6 +19,7 @@ internal data class Part(
     val carving: Carving? = null,
     val output: Float = 0f,
     val ballast: Float = 0f,
+    val ballastY: Float? = null, // Fraction of local height, relative to the part origin.
 )
 
 internal val colours = linkedMapOf(
@@ -124,6 +125,11 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
         .replaceFirst(Regex("(?i)^(?:(?:hey |okay )?jarvis[, ]+)?(?:(?:okay|ok|please|now|then|can you|could you|would you|i want you to|go ahead and|and)[, ]+)*"), "")
         .replaceFirst(Regex("(?i)[,. ]+(?:make sure .*evenly|evenly|centred|centered|please|for me|right now)$"), "")
     if (open && text.endsWith(" gray",true)) return workshopCommand(text.dropLast(4)+"grey",true)
+    if (open && !text.contains(" then ",true)) {
+        val body=requestBody(text)
+        goalCommand(body)?.let { return it }
+        if (wantsEdit(body)) adjustment(body)?.let { return it }
+    }
     guidedCommand(text.lowercase(), open)?.let { return it }
     fun groups(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues
     fun match(pattern: String) = groups(pattern)?.last()
@@ -133,7 +139,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     if (text.contains(Regex("(?i) (?:and )?then "))) {
         val clauses = text.split(Regex("(?i)[,;]? (?:and )?then "))
         if (clauses.size in 2..10 && clauses.all {
-            workshopCommand(it,true)?.verb in setOf("add","size","place","move","colour","material","select","turn","scale","grip","lift","swing","drive","rotate")
+            workshopCommand(it,true)?.verb in setOf("add","size","place","move","colour","material","select","turn","scale","grip","lift","swing","drive","rotate","delta","increment","relative","link")
         } && (open || workshopCommand(clauses.first(),false)?.verb == "add")) {
             return WorkshopAction("sequence",text)
         }

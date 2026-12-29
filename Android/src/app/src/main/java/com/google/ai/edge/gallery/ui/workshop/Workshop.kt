@@ -81,7 +81,7 @@ internal class WorkshopState(
     private var pendingVoice = false
 
     fun stamp(face: Face,x: Float,y: Float,trail: List<StrokeHit> = emptyList()) {
-        if (building || saving || !unlocked()) return
+        if (building || saving || !unlocked() || carvingJob?.isActive==true) return
         cancelAdvice()
         val scene=project
         if (brush=="Paint") {
@@ -89,10 +89,19 @@ internal class WorkshopState(
             if (project.parts!=scene.parts) previous=scene
             message="Painted ${project.current?.name} $paint"
         } else if (brush=="Crater") {
-            val (result,notice)=scene.carve(face,x,y,diameter,through,trail)
-            if (result!=scene) previous=scene
-            project=result
-            message=notice
+            val width=diameter
+            val slot=through
+            val stroke=trail.toList()
+            message="Carving…"
+            carvingJob=scope.launch {
+                val (result,notice)=withContext(Dispatchers.Default) {
+                    scene.carve(face,x,y,width,slot,stroke)
+                }
+                if (project!=scene || !unlocked() || !visible || saving) return@launch
+                if (result!=scene) previous=scene
+                project=result
+                message=notice
+            }
         }
     }
 
@@ -136,20 +145,23 @@ internal class WorkshopState(
     private var advice: Job? = null
     private var exchange = ""
 
+    var carvingJob: Job? = null
+        private set
     private fun cancelAdvice() {
         advice?.cancel()
         thinking=false
     }
 
-    private fun ask(question: String, voice: Boolean) {
+    private var proposedScene: Project? = null
+    private fun ask(question: String, voice: Boolean, editing: Boolean=false) {
         val scene=project
         val title=name
-        val prompt=scene.questionPrompt(title,question,exchange)
+        val prompt=if(editing) scene.editPrompt(question,exchange) else scene.questionPrompt(title,question,exchange)
         thinking=true
-        message="Reviewing the current design…"
+        message=if(editing) "Checking the requested edit…" else "Reviewing the current design…"
         advice=scope.launch {
             val response=try {
-                withTimeoutOrNull(45000) { answer(prompt) }.orEmpty().trim()
+                withTimeoutOrNull(if(editing) 15000L else 45000L) { answer(prompt) }.orEmpty().trim()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ""
@@ -161,13 +173,28 @@ internal class WorkshopState(
                 message="The design changed. Ask again for the current version."
                 return@launch
             }
+            if (editing) {
+                if (saving || building || confirm!=null) return@launch
+                if (scene.proposedEdit(response)==null) {
+                    report("Nothing changed. Which part and what adjustment? Try ‘make the cylinder 5 millimetres wider’.",voice)
+                    return@launch
+                }
+                proposedScene=scene
+                confirm=WorkshopAction("proposal",response)
+                pendingVoice=voice
+                report("Apply this edit? $response. Say confirm or cancel.",voice)
+                return@launch
+            }
             exchange=question.take(200)+" "+response.take(400)
             report(response.ifBlank { "I couldn't review this design. Please try again or name a part to edit." },voice)
         }
     }
 
     fun endSession() {
+        carvingJob?.cancel()
         cancelAdvice()
+        if (confirm?.verb=="proposal") confirm=null
+        proposedScene=null
         exchange=""
         planning?.cancel()
         building=false
@@ -247,8 +274,19 @@ internal class WorkshopState(
         val cleaned = if (visible) command.trim().trimEnd('.', '!', '?', ',').replace(
             Regex("(?i) (?:to|into|in|on) (?:(?:my|this|the|our|the current) )?(?:project|design|model|workshop|workspace|workbench|scene)(?: please)?$"), ""
         ) else command
-        val action = workshopCommand(command,visible)
-            ?: cleaned.takeIf { it!=command }?.let { workshopCommand(it,true) }
+        val body=requestBody(cleaned)
+        val editing=visible && wantsEdit(body)
+        val compound=body.replace(Regex("""[,]? and (?=(?:make|move|rotate|paint|add|change|set|adjust|increase|reduce|decrease|resize|connect) )""")," then ")
+        val adviceOnly=visible && Regex("""^(?:how (?:can|do|would|should) i|should i|tell me how|explain|don't|do not|what if|what would)\b""").containsMatchIn(body)
+        val action=when {
+            adviceOnly -> null
+            visible && confirm?.verb=="proposal" && body in setOf("yes","yes please","apply","do it","yes do it") -> WorkshopAction("confirm")
+            visible && confirm?.verb=="proposal" && body in setOf("no","no thanks") -> WorkshopAction("cancel")
+            editing && compound!=body -> workshopCommand(compound,true)
+            else -> workshopCommand(command,visible)
+                ?: cleaned.takeIf { it!=command }?.let { workshopCommand(it,true) }
+                ?: body.takeIf { editing }?.let { workshopCommand(it,true) }
+        }?.takeUnless { editing && it.verb=="measure" && !body.startsWith("give") }
         if (visible && unlocked() && !building && confirm==null) {
             project.partAnswer(command)?.let {
                 cancelAdvice()
@@ -264,7 +302,7 @@ internal class WorkshopState(
             when {
                 confirm!=null -> report("Please confirm or cancel.",voice)
                 calculation!=null -> report(calculation,voice)
-                else -> ask(text,voice)
+                else -> ask(text,voice,editing)
             }
             return true
         }
@@ -273,7 +311,7 @@ internal class WorkshopState(
     }
 
     fun act(action: WorkshopAction, approved: Boolean = false, voice: Boolean = false) {
-        if (saving) return
+        if (saving) return report("Still saving. Please repeat the edit when saving finishes.",voice)
         cancelAdvice()
         if (action.verb=="finish") {
             endSession()
@@ -288,6 +326,13 @@ internal class WorkshopState(
                 else -> report("Please confirm or cancel.",voice)
             }
             return
+        }
+        if (action.verb=="proposal") {
+            val snapshot=proposedScene
+            proposedScene=null
+            val step=if (approved && snapshot==project && unlocked()) project.proposedEdit(action.value) else null
+            if (step==null) return report("The design changed. Please ask again.",voice)
+            return act(step,voice=voice)
         }
         transition = null
         visible = true
@@ -308,6 +353,23 @@ internal class WorkshopState(
         if (action.verb!="reverse") running=false
         if (action.verb in listOf("close","new","open")) endSession()
         when (action.verb) {
+            "optimise" -> {
+                val title = name
+                building = true
+                message = "Comparing virtual weight placements…"
+                planning = scope.launch {
+                    val (result, summary) = withContext(Dispatchers.Default) { p.optimise(action) }
+                    ensureActive()
+                    building = false
+                    if (!visible || !unlocked()) return@launch endSession()
+                    if (project != p || name != title || saving) return@launch report("Project changed. Try again.", voice)
+                    if (result != p) {
+                        previous = p
+                        project = result
+                    }
+                    report(summary, voice)
+                }
+            }
             "brush" -> {
                 tool="Tools"
                 brush=action.value
@@ -385,9 +447,15 @@ internal class WorkshopState(
             else -> {
                 val (edited, answer) = p.edit(action)
                 val next=if(action.verb in listOf("move","place")) edited.follow(p) else edited
+                if (next.parts==p.parts && next.links==p.links && next.yaw==p.yaw &&
+                    (answer.startsWith("All done") || answer.startsWith("Updated ") ||
+                        answer.startsWith("Connected ") || answer.startsWith("Aligned ") ||
+                        answer.startsWith("Detached ") || answer.startsWith("Mounted "))) {
+                    return report("No change. The design already matches that setting.",voice)
+                }
                 if (next.parts != p.parts || next.links != p.links) {
                     // Speech can be unavailable or interrupted. Never gate an edit on playback.
-                    if (voice && action.verb in listOf("add","sequence")) speak("Of course, sir. Adding it now.")
+                    if (voice && next.parts.size>p.parts.size) speak("Of course, sir. Adding it now.")
                     previous = p
                 }
                 if (next!=p && next.parts.size==p.parts.size && action.verb!="select") {
@@ -497,12 +565,13 @@ internal fun Workshop(state: WorkshopState) {
         }
         if (state.weightDialog) WeightDialog(state)
         state.confirm?.let { pending ->
+            val proposal = pending.verb=="proposal"
             val overwrite = pending.verb == "save"
             AlertDialog(onDismissRequest = { state.confirm = null },
-                title = { Text(if (overwrite) "Replace ${pending.value}?" else "Discard unsaved changes?") },
+                title = { Text(if (proposal) "Apply edit? ${pending.value}" else if (overwrite) "Replace ${pending.value}?" else "Discard unsaved changes?") },
                 confirmButton = { TextButton(onClick = {
                     act("confirm")
-                }) { Text(if (overwrite) "Replace" else "Discard") } },
+                }) { Text(if (proposal) "Apply" else if (overwrite) "Replace" else "Discard") } },
                 dismissButton = { TextButton(onClick = { state.confirm = null }) { Text("Cancel") } })
         }
     }
@@ -651,7 +720,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                     break
                 }
                 if (next-checked>=.05f) {
-                    val current=preview.contacts(next)
+                    val current=withContext(Dispatchers.Default) { preview.contacts(next) }
                     val collision=(current-contacts).firstOrNull()
                     contacts=current
                     if (collision!=null) {
@@ -665,9 +734,12 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
         }
     }
     val time=if(state.running) elapsed else null
+    val fixed = remember(preview,state.running) {
+        if (state.running) preview.stationaryFaces() else emptyMap()
+    }
     val faces = remember(preview, time) {
         val frame=if(time!=null && preview.hasFreeArm()) preview.previewArms(time) else preview
-        frame.faces(time)
+        frame.faces(time,fixed)
     }
     val latestFaces by rememberUpdatedState(faces)
     var trace by remember { mutableStateOf(emptyList<Offset>()) }
@@ -679,6 +751,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             .pointerInput(state) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (state.carvingJob?.isActive==true) return@awaitEachGesture
                     state.transition=null
                     if (state.running) { state.running=false; return@awaitEachGesture }
                     val start = state.project

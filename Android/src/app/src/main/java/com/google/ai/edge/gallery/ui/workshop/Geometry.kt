@@ -18,12 +18,16 @@ internal data class Face(val index: Int, val vertices: List<Vertex>, val shade: 
 }
 
 // Orthographic camera. Project the same polygons for drawing and touch picking.
-internal fun Project.faces(seconds: Float? = null): List<Face> {
+internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> = emptyMap()): List<Face> {
     val ax = Math.toRadians(pitch.toDouble()).toFloat()
     val ay = Math.toRadians(yaw.toDouble()).toFloat()
     val cy = cos(ay); val sy = sin(ay); val cx = cos(ax); val sx = sin(ax)
     val faces = mutableListOf<Face>()
     parts.forEachIndexed { index, part ->
+        cached[index]?.let {
+            faces.addAll(it)
+            return@forEachIndexed
+        }
         val rotation = part.rotation
         val transforms = if (seconds==null) emptyList() else transforms(part.name,seconds)
         fun render(piece: Part) {
@@ -121,4 +125,15 @@ internal fun Project.faces(seconds: Float? = null): List<Face> {
         } else render(part)
     }
     return faces.sortedBy { it.depth }
+}
+
+// Camera and rest pose are immutable for the duration of each preview.
+internal fun Project.stationaryFaces(): Map<Int,List<Face>> {
+    val armRoles=arm().map { it.name }.toSet()
+    val fixed=parts.indices.filter { i ->
+        parts[i].role() !in armRoles &&
+            chain(parts[i].name).none { it.kind!="fixed" }
+    }.toSet()
+    if (fixed.isEmpty()) return emptyMap()
+    return faces().filter { it.index in fixed }.groupBy { it.index }
 }

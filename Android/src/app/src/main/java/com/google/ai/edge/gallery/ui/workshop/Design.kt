@@ -73,14 +73,19 @@ internal fun Project.centre(): Vertex {
     val m = total
     require(m > 0)
     fun mean(axis: (Part)->Float) = parts.sumOf { (axis(it)*it.grams).toDouble() }.toFloat()/m
-    fun Part.offset() = carving?.solid?.centroid?.let {
-        val ratio=(grams-ballast)/grams
-        rotation.apply(it.x*width*ratio,it.y*height*ratio,it.z*depth*ratio)
-    } ?: rotation.apply(0f,when(shape) {
-        "Triangle" -> -height/6
-        "Cone","Pyramid" -> -height/4
-        else -> 0f
-    },0f)
+    fun Part.offset(): Vertex {
+        val solid = carving?.solid?.centroid
+        val fraction = ballast / grams
+        val yOffset = solid?.y ?: when(shape) {
+            "Triangle" -> -1f/6
+            "Cone","Pyramid" -> -.25f
+            else -> 0f
+        }
+        // Legacy ballast followed the centroid on uncarved primitives.
+        val load = ballastY ?: if (solid == null) yOffset else 0f
+        return rotation.apply((solid?.x ?: 0f)*width*(1-fraction),
+            height*(yOffset*(1-fraction)+load*fraction), (solid?.z ?: 0f)*depth*(1-fraction))
+    }
     return Vertex(mean { it.x+it.offset().x },mean { it.y+it.offset().y },mean { it.z+it.offset().z })
 }
 
@@ -106,7 +111,7 @@ internal fun Project.balance(): Pair<Project,String> {
 }
 
 internal fun Project.locate(label: String): Int {
-    if (label.lowercase() in listOf("it","this","that","object","part","item","selected item","selected part","selected object")) return selected
+    if (label.lowercase() in listOf("it","its","this","this one","that","that one","this part","that part","object","part","item","selected item","selected part","selected object")) return selected
     val found = parts.indices.filter { parts[it].name.equals(label,true) }
     if (found.isNotEmpty()) return found.singleOrNull() ?: -1
     return parts.indices.singleOrNull { parts[it].shape.equals(label,true) } ?: -1
@@ -132,6 +137,23 @@ internal fun Project.measurement(): String {
 internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
     fun error(text: String) = this to text
     val unknown = "Please select the part or use its full name."
+    if (a.verb in setOf("colour","material","scale","increment","size","delta","relative","turn")) {
+        val plural=a.target.lowercase().removePrefix("all ").removePrefix("the ")
+        val shape=shapes.firstOrNull { plural==it.lowercase()+"s" }
+        if (shape!=null) {
+            val targets=parts.filter { it.shape==shape }
+            if (targets.isEmpty()) return error(unknown)
+            var scene=this
+            for (part in targets) {
+                val (updated,notice)=scene.edit(a.copy(target=part.name))
+                if (updated==scene && !notice.startsWith("All done") && !notice.contains(" is now "))
+                    return error("No changes made. $notice")
+                scene=updated
+            }
+            return scene.copy(selected=selected) to "All done. Updated ${targets.size} parts."
+        }
+    }
+    if (a.verb=="optimise") return optimise(a)
     val i = locate(a.target)
     if (a.verb in setOf("bias","link","unlink","delta","reverse")) return adjust(a,i)
     val v = a.value
@@ -143,7 +165,7 @@ internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
             if (next == draft && step.verb != "select" && !result.startsWith("All done"))
                 return error("No changes made. $result")
             if (step.verb == "select" && draft.locate(step.value)<0) return error(unknown)
-            draft = next
+            draft = if(step.verb in listOf("move","place")) next.follow(draft) else next
         }
         return draft to "All done, sir. The design has ${draft.parts.size} parts."
     }
@@ -189,6 +211,20 @@ internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
     if (i<0) return error(unknown)
     val next = copy(selected=i)
     val part = parts[i]
+    if (a.verb=="relative") {
+        val length=when(v) {
+            "shorter","taller" -> part.height
+            "longer","deeper" -> part.depth
+            "thinner","thicker" -> if(part.shape in listOf("Cylinder","Ring","Cone","Sphere")) part.width else part.depth
+            else -> part.width
+        }
+        val sign=if(v in listOf("shorter","thinner","narrower")) -1 else 1
+        return adjust(a.copy(verb="delta",amount=length*MM*a.amount/100f*sign),i)
+    }
+    if (a.verb=="increment") {
+        val length=when(v) { "tall" -> part.height; "deep" -> part.depth; else -> part.width }
+        return edit(a.copy(verb="size",amount=length*MM+a.amount))
+    }
     val n = a.amount/MM
     val changed = when (a.verb) {
         "rotate" -> part.copy(rz=part.rz+v.toFloat())
