@@ -73,14 +73,19 @@ internal fun Project.centre(): Vertex {
     val m = total
     require(m > 0)
     fun mean(axis: (Part)->Float) = parts.sumOf { (axis(it)*it.grams).toDouble() }.toFloat()/m
-    fun Part.offset() = carving?.solid?.centroid?.let {
-        val ratio=(grams-ballast)/grams
-        rotation.apply(it.x*width*ratio,it.y*height*ratio,it.z*depth*ratio)
-    } ?: rotation.apply(0f,when(shape) {
-        "Triangle" -> -height/6
-        "Cone","Pyramid" -> -height/4
-        else -> 0f
-    },0f)
+    fun Part.offset(): Vertex {
+        val solid = carving?.solid?.centroid
+        val fraction = ballast / grams
+        val yOffset = solid?.y ?: when(shape) {
+            "Triangle" -> -1f/6
+            "Cone","Pyramid" -> -.25f
+            else -> 0f
+        }
+        // Legacy ballast followed the centroid on uncarved primitives.
+        val load = ballastY ?: if (solid == null) yOffset else 0f
+        return rotation.apply((solid?.x ?: 0f)*width*(1-fraction),
+            height*(yOffset*(1-fraction)+load*fraction), (solid?.z ?: 0f)*depth*(1-fraction))
+    }
     return Vertex(mean { it.x+it.offset().x },mean { it.y+it.offset().y },mean { it.z+it.offset().z })
 }
 
@@ -148,6 +153,7 @@ internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
             return scene.copy(selected=selected) to "All done. Updated ${targets.size} parts."
         }
     }
+    if (a.verb=="optimise") return optimise(a)
     val i = locate(a.target)
     if (a.verb in setOf("bias","link","unlink","delta","reverse")) return adjust(a,i)
     val v = a.value

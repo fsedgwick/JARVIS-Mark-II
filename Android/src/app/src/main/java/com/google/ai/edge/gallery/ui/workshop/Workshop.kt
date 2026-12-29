@@ -353,6 +353,23 @@ internal class WorkshopState(
         if (action.verb!="reverse") running=false
         if (action.verb in listOf("close","new","open")) endSession()
         when (action.verb) {
+            "optimise" -> {
+                val title = name
+                building = true
+                message = "Comparing virtual weight placements…"
+                planning = scope.launch {
+                    val (result, summary) = withContext(Dispatchers.Default) { p.optimise(action) }
+                    ensureActive()
+                    building = false
+                    if (!visible || !unlocked()) return@launch endSession()
+                    if (project != p || name != title || saving) return@launch report("Project changed. Try again.", voice)
+                    if (result != p) {
+                        previous = p
+                        project = result
+                    }
+                    report(summary, voice)
+                }
+            }
             "brush" -> {
                 tool="Tools"
                 brush=action.value

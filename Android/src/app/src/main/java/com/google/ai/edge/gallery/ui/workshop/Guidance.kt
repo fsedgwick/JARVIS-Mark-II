@@ -30,6 +30,7 @@ internal fun guidedCommand(text: String, open: Boolean): WorkshopAction? {
         val sign = if (it[2] in listOf("thinner","narrower","shorter")) -1 else 1
         return WorkshopAction("delta",it[2],it[1],amount=sign*it[3].toFloat()*(if(it[4]=="cm") 10 else 1))
     }
+    if (text.contains(Regex("""cent(?:er|re) of (?:mass|gravity)""")) && !wantsEdit(text)) return WorkshopAction("measure")
     parse(".*cent(?:er|re) of (?:mass|gravity).*? (?:at|to|towards?|near) (?:the )?(.+?)(?: instead of .*)?")?.let {
         return WorkshopAction("bias",target=it[1].substringBefore(" of the "))
     }

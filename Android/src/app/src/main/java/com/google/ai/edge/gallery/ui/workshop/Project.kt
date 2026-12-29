@@ -19,6 +19,7 @@ internal data class Part(
     val carving: Carving? = null,
     val output: Float = 0f,
     val ballast: Float = 0f,
+    val ballastY: Float? = null, // Fraction of local height, relative to the part origin.
 )
 
 internal val colours = linkedMapOf(
@@ -126,6 +127,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     if (open && text.endsWith(" gray",true)) return workshopCommand(text.dropLast(4)+"grey",true)
     if (open && !text.contains(" then ",true)) {
         val body=requestBody(text)
+        goalCommand(body)?.let { return it }
         if (wantsEdit(body)) adjustment(body)?.let { return it }
     }
     guidedCommand(text.lowercase(), open)?.let { return it }
