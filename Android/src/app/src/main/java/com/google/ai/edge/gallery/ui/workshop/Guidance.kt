@@ -26,7 +26,7 @@ internal fun guidedCommand(text: String, open: Boolean): WorkshopAction? {
         return WorkshopAction("guide")
     if (parse("(?:that['’]?s |we['’]?re |we are |i['’]?m |it is |that is )?(?:finished|done|finish|stop|stop asking|stop asking for adjustments|stop editing|end session|no more adjustments|no more changes)") != null)
         return WorkshopAction("finish")
-    parse("make (?:the )?(.+?) (thinner|thicker|wider|narrower|shorter|taller|deeper) by ([0-9]*[.]?[0-9]+) *(mm|millimet(?:er|re)s?|cm)")?.let {
+    parse("make (?:the )?(.+?) (thinner|thicker|wider|narrower|shorter|taller|deeper|longer) by ([0-9]*[.]?[0-9]+) *(mm|millimet(?:er|re)s?|cm)")?.let {
         val sign = if (it[2] in listOf("thinner","narrower","shorter")) -1 else 1
         return WorkshopAction("delta",it[2],it[1],amount=sign*it[3].toFloat()*(if(it[4]=="cm") 10 else 1))
     }
@@ -95,7 +95,7 @@ internal fun Project.adjust(a: WorkshopAction, index: Int): Pair<Project,String>
     val n = a.amount/MM
     val updated = when(a.value) {
         "shorter","taller" -> p.copy(height=p.height+n)
-        "deeper" -> p.copy(depth=p.depth+n)
+        "deeper","longer" -> p.copy(depth=p.depth+n)
         "thinner","thicker" -> if (p.shape in listOf("Cylinder","Ring","Cone","Sphere"))
             p.copy(width=p.width+n,depth=p.depth+n) else p.copy(depth=p.depth+n)
         else -> p.copy(width=p.width+n)

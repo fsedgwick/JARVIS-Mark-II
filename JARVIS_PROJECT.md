@@ -269,3 +269,9 @@ Power configures example or user-entered ratings per device. A single battery su
 Rotated bounding boxes are checked at startup and approximately every 50 ms during playback. New potential collisions pause the preview. Touching faces are allowed and parts within one legacy kit are excluded. Fast motion may be missed and openings or hollow parts may trigger false positives. There is no impact response or automatic gear meshing.
 
 Drag Crater across one surface to draw a curved groove in Dent mode or a continuous slot in Through hole mode. One gesture consumes one cut and one Undo step. Hardware housings now use the same approximate grid. Moving internals keep their geometry. The grid approximates remaining mass and visual details. No physical fabrication or modification of powered components is implied.
+
+### Workshop adjustment routing
+
+Direct requests change the active project before advice is considered. Named parts, the selection, and groups such as “all the wheels” support common adjustments. Relative size requests without an amount use a 10% step. Explicit how-to questions still request advice. For unfamiliar edit wording, the local model may suggest a single supported command. Workshop checks the change and requires confirmation against the same project before applying it. Generated commands cannot delete or save projects.
+
+The preview reuses stationary faces during simulation and runs contact checks and carving work off the UI thread. Check speech recognition, confirmation, and responsiveness with a complex project on the tablet. Try “make it 0.5 millimetres thinner”, inspect dimensions, undo, and compare with “how would I make it thinner?”
