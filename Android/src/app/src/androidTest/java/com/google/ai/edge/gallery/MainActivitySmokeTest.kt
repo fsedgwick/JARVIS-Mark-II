@@ -22,6 +22,19 @@ class MainActivitySmokeTest {
     val activityRule = ActivityScenarioRule(MainActivity::class.java)
 
     @Test
+    fun installedAppIncludesBothOfflineSetupEntries() {
+        activityRule.scenario.onActivity { activity ->
+            val catalogue = activity.assets.open("jarvis_catalogue.json").bufferedReader().use {
+                com.google.gson.Gson().fromJson(it, com.google.ai.edge.gallery.data.ModelAllowlist::class.java)
+            }
+            assertTrue(catalogue.models.any { it.name == "Gemma-4-E2B-it" && it.disabled != true })
+            assertTrue(catalogue.models.any {
+                it.ttsConfig?.engineModelId == "mediapipe_kokoro_82m" && it.disabled != true
+            })
+        }
+    }
+
+    @Test
     fun installedIdentityAndTermsMatchJarvis() {
         activityRule.scenario.onActivity { activity ->
             val app = activity.applicationInfo
