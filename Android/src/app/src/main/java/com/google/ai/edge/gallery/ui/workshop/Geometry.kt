@@ -30,26 +30,39 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
         }
         val rotation = part.rotation
         val transforms = if (seconds==null) emptyList() else transforms(part.name,seconds)
-        fun render(piece: Part) {
+        val moving=if (part.carving!=null) part.movingPieces() else emptySet()
+        fun render(piece: Part, cut: Boolean = true, walls: Boolean = false) {
             val localRotation = if (piece===part) rotation else piece.rotation
-            fun point(x: Float, y: Float, z: Float): Vertex {
+            fun localPoint(x: Float, y: Float, z: Float): Vertex {
                 val local = localRotation.apply(x*piece.width/2,y*piece.height/2,z*piece.depth/2)
-                val rotated = if (piece===part) local else rotation.apply(
-                    (local.x+piece.x)*part.width,(local.y+piece.y)*part.height,(local.z+piece.z)*part.depth)
+                return if (piece===part) Vertex(x/2,y/2,z/2) else Vertex(local.x+piece.x,local.y+piece.y,local.z+piece.z)
+            }
+            fun project(v: Vertex): Vertex {
+                val rotated = rotation.apply(v.x*part.width,v.y*part.height,v.z*part.depth)
                 val (px,py,pz) = transforms.fold(Vertex(rotated.x+part.x,rotated.y+part.y,rotated.z+part.z)) { v, transform -> transform(v) }
                 val rz = pz * cy - px * sy
                 return Vertex(px * cy + pz * sy, rz * sx - py * cx, py * sx + rz * cx)
             }
-            fun quad(a: Vertex, b: Vertex, c: Vertex, d: Vertex) {
+            val cutters=if (cut && !walls) part.carving?.cutters else null
+            fun point(x: Float,y: Float,z: Float): Vertex {
+                val v=localPoint(x,y,z)
+                return if (cutters==null) project(v) else v
+            }
+            fun quad(va: Vertex, vb: Vertex, vc: Vertex, vd: Vertex) {
+                val raw=listOf(va,vb,vc,vd)
+                val original=if (cutters==null) raw else raw.map(::project)
+                val (a,b,c,d)=original
                 val ux = b.x-a.x; val uy = b.y-a.y; val uz = b.z-a.z
                 val vx = d.x-a.x; val vy = d.y-a.y; val vz = d.z-a.z
                 val nx = uy*vz-uz*vy; val ny = uz*vx-ux*vz; val nz = ux*vy-uy*vx
                 if (nz >= 0f) return
                 val light = (nx*.45f + ny*.7f - nz*.55f) / sqrt(nx*nx + ny*ny + nz*nz)
-                faces += Face(index, listOf(a,b,c,d), (.48f + light*.5f).coerceIn(.28f,1f),piece.colour)
+                val shade=(.48f + light*.5f).coerceIn(.28f,1f)
+                if (cutters==null) faces += Face(index,original,shade,piece.colour)
+                else cutters.surface(raw) { faces += Face(index,it.map(::project),shade,piece.colour) }
             }
             val carving=piece.carving
-            if (carving!=null) {
+            if (walls && carving!=null) {
                 fun mapped(v: Vertex)=point(v.x,v.y,v.z)
                 for ((a,b,c,d) in carving.solid.faces) quad(mapped(a),mapped(b),mapped(c),mapped(d))
                 return
@@ -116,13 +129,9 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
         if (part.shape in hardwareSizes) {
             val drive = links.firstOrNull { it.child==part.name && it.kind=="motor" }
             val phase = if (seconds!=null && drive!=null) seconds*drive.speed/100f else null
-            if (part.carving==null) part.mesh(phase).forEach(::render)
-            else {
-                render(part)
-                val moving=part.movingPieces()
-                part.mesh(phase).forEachIndexed { i, piece -> if(i in moving) render(piece) }
-            }
+            part.mesh(phase).forEachIndexed { i,piece -> render(piece,cut=i !in moving) }
         } else render(part)
+        if (part.carving!=null) render(part,walls=true)
     }
     return faces.sortedBy { it.depth }
 }

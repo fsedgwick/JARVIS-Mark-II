@@ -18,8 +18,11 @@ internal fun editIntent(body: String): Boolean {
 // Only accept complete, executable requests. Leave questions and project names untouched.
 internal fun spokenBuild(body: String, visible: Boolean): WorkshopAction? {
     val opened = openBench.containsMatchIn(body)
-    if (!visible && !opened && !Regex(""" (?:in|into|on) $benchName$""").containsMatchIn(body)) return null
+    if (!visible && !opened && !Regex(""" (?:in|into|on) (?:the |my |our )?(?:virtual |3 d |3d |jarvis )?(?:work ?shop|work ?space|work ?bench)\b""").containsMatchIn(body)) return null
     val raw = body.replaceFirst(openBench,"").trim()
+        .replace(Regex("""\b(?:virtual |3 d |jarvis )?(?:work shop|workshop|work space|workspace)\b"""),"workshop")
+        .replace(Regex("""\bwe (?:have |were )?(?:just )?(?:discussed|talking about)\b"""),"we discussed")
+    if (Regex("""^(?:generate|create|build|design|make|do|put|draw|model) (?:me )?(?:(?:this|that|the|our) (?:3d )?(?:model|project|design|thing)|it|this|that|what we discussed)(?: (?:that )?we (?:just )?(?:discussed|talked about))? (?:in|into|on) (?:the |my |our )?(?:3d )?(?:workshop|workbench)(?: (?:for me|now|please|from our chat))?$""").matches(raw)) return WorkshopAction("draft")
     if (opened && raw.isEmpty()) return WorkshopAction("show")
     if (draftRequest.matches(raw) && (opened || raw.contains(Regex("""\b(?:work ?shop|work ?space|work ?bench|discussed|talked about|conversation|chat)\b""")))) return WorkshopAction("draft")
     if (visible && raw in setOf("wider","taller","thinner","shorter","thicker","narrower","deeper")) {

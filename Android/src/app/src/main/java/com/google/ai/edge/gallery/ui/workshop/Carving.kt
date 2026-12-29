@@ -41,6 +41,7 @@ private fun coord(i: Int) = i.toFloat()/N-.5f
 
 @Serializable
 internal data class Carving(val shape: String,val cuts: List<Cut>) {
+    val cutters by lazy { cuts.map(::Cutter) }
     val solid by lazy { Solid(shape,cuts) }
 }
 
@@ -79,6 +80,7 @@ internal class Solid(shape: String,cuts: List<Cut>) {
         val moving=base.movingPieces()
         val volumes=if(shape in hardwareSizes) base.mesh(null).filterIndexed { i,_ -> i !in moving }.map(::Volume) else emptyList()
         val cells=BooleanArray(N*N*N)
+        val removed=BooleanArray(cells.size)
         var original=0
         var kept=0
         var sx=0f
@@ -101,7 +103,7 @@ internal class Solid(shape: String,cuts: List<Cut>) {
             }
             if (!inside) continue
             original++
-            if (cuts.any { it.removes(x,y,z) }) continue
+            if (cuts.any { it.removes(x,y,z) }) { removed[i]=true; continue }
             cells[i]=true
             kept++
             sx+=x
@@ -119,7 +121,12 @@ internal class Solid(shape: String,cuts: List<Cut>) {
                 val pos=plane*step+i%N*stride[(axis+1)%3]+i/N*stride[(axis+2)%3]
                 val low=plane>0 && cells[pos-step]
                 val high=plane<N && cells[pos]
-                mask[i]=if (low==high) 0 else if(low) 1 else -1
+                // Keep only cavity walls. Geometry renders the original exterior.
+                mask[i]=when {
+                    low && plane<N && removed[pos] -> 1
+                    high && plane>0 && removed[pos-step] -> -1
+                    else -> 0
+                }
             }
             fun vertex(u: Int,v: Int): Vertex {
                 val a=coord(plane)*2

@@ -3,6 +3,8 @@ package com.google.ai.edge.gallery.ui.workshop
 import kotlin.math.*
 
 internal val catalogue = linkedMapOf(
+    "LED" to "light lamp diode bulb led module",
+    "Wire" to "cable electrical lead conductor",
     "Gear" to "cog toothed wheel transmission",
     "Sprocket" to "chain gear drive",
     "Pulley" to "belt drive wheel",

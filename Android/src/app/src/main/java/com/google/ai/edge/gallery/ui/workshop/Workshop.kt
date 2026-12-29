@@ -426,7 +426,7 @@ internal class WorkshopState(
                 }
                 if (p!=project) previous=p
                 val result=project.simulation()
-                running=result.scene.hasFreeArm() || result.scene.links.any { it.kind!="fixed" && it.speed!=0f }
+                running=result.scene.parts.any { it.shape=="LED" && it.output>0f } || result.scene.hasFreeArm() || result.scene.links.any { it.kind!="fixed" && it.speed!=0f }
                 report((if(running) "Simulation running. " else "Static check. ")+result.report,voice)
             }
             "stop" -> report("Preview stopped.",voice)
@@ -903,6 +903,27 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 drawLine(line, Offset(0f,y), Offset(size.width,y))
             }
             drawCircle(cyan.copy(alpha = .14f), size.minDimension*.41f, style = Stroke(1.dp.toPx()))
+            // Show the selected supply as a cable pair behind the device housings.
+            for (device in preview.parts.filter { it.shape=="LED" || it.shape in electricalDrives }) {
+                val supply = preview.parts.find { it.shape=="Battery" && it.name==device.ratings.source } ?: continue
+                val camera=Rotation(0f,p.yaw,0f)
+                val tilt=Rotation(p.pitch,0f,0f)
+                fun terminal(part: Part): Offset {
+                    val v=camera.apply(part.x,part.y,part.z)
+                    return center+Offset(v.x,-tilt.apply(v.x,v.y,v.z).y)*scale
+                }
+                val a=terminal(supply)
+                val b=terminal(device)
+                for (side in listOf(-1,1)) {
+                    val dy=side*2.dp.toPx()
+                    val lineY=maxOf(a.y,b.y)+scale*.65f+dy
+                    val cable=Path().apply {
+                        moveTo(a.x+dy,a.y)
+                        cubicTo(a.x+dy,lineY,b.x+dy,lineY,b.x+dy,b.y)
+                    }
+                    drawPath(cable,if(side<0) Color(0xffff635c) else Color(0xff649ae8),style=Stroke(2.dp.toPx()))
+                }
+            }
             faces.forEach { face ->
                 val part = p.parts[face.index]
                 val rgb = Color(paintValue(face.tint ?: part.colour))
@@ -913,7 +934,8 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                     if (i == 0) path.moveTo(x,y) else path.lineTo(x,y)
                 }
                 path.close()
-                val shade = face.shade
+                val shade = if (preview.parts[face.index].shape=="LED" && preview.parts[face.index].output>0f &&
+                    face.tint==part.colour) 1f else face.shade
                 drawPath(path, Color(rgb.red*shade, rgb.green*shade, rgb.blue*shade))
                 val selected = face.index == p.selected
                 if (part.carving==null) drawPath(path, if (selected) Color.White.copy(alpha = if (part.shape == "Cube") .9f else .24f)

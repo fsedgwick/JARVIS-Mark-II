@@ -115,6 +115,23 @@ internal fun Project.simulation(): Simulation {
         val supply=pack?.name ?: "no battery, rated supply assumed"
         notes+="${motor.name} • ${(torque*1000).fmt()} mNm required / ${(r.stallNm*ratio*1000).fmt()} peak • ${drawn.fmt()} A • ${issue ?: supply}"
     }
+    val lamps=parts.filter { it.shape=="LED" }
+    for (lamp in lamps) {
+        val r=lamp.ratings
+        val pack=if (r.source.isEmpty()) packs.singleOrNull() else packs.find { it.name==r.source }
+        val issue=when {
+            !r.enabled -> "off"
+            pack==null -> "select a battery"
+            !pack.ratings.enabled -> "battery off"
+            abs(pack.ratings.voltage-r.voltage)>.05f -> "voltage mismatch"
+            else -> null
+        }
+        if (issue==null && pack!=null) {
+            sources[lamp.name]=pack.name
+            currents[pack.name]=(currents[pack.name] ?: 0f)+r.amps
+            factors[lamp.name]=1f
+        } else notes+="${lamp.name} • $issue"
+    }
     var runtime=Float.POSITIVE_INFINITY
     for (pack in packs) {
         val amps=currents[pack.name] ?: 0f
@@ -133,7 +150,9 @@ internal fun Project.simulation(): Simulation {
         }
         notes+="${pack.name} • ${r.voltage.fmt()} V • demand ${amps.fmt()} A / ${r.amps.fmt()} A • $status"
     }
-    val preview=scene.copy(links=scene.links.map { it.copy(speed=it.speed*(factors[it.child] ?: 1f)) })
+    val lit=lamps.filter { factors[it.name]==1f }.map { it.name }.toSet()
+    for (lamp in lit) notes+="$lamp • lit by ${sources[lamp]}"
+    val preview=scene.copy(parts=scene.parts.map { if (it.name in lit) it.copy(output=1f) else it },links=scene.links.map { it.copy(speed=it.speed*(factors[it.child] ?: 1f)) })
     val overlaps=preview.contacts(0f)
     if (overlaps.isNotEmpty()) notes+="Possible initial overlaps: "+overlaps.joinToString()
     return Simulation(preview,notes.joinToString("\n"),runtime)

@@ -5,6 +5,8 @@ import kotlin.math.*
 // Nominal dimensions in scene units. Fill is a rough solid fraction, not a vendor mass.
 internal data class Housing(val width: Float, val height: Float, val depth: Float, val fill: Double)
 internal val hardwareSizes = mapOf(
+    "LED" to Housing(.25f,.48f,.25f,.32),
+    "Wire" to Housing(.1f,1.5f,.1f,.74),
     "Motor" to Housing(.7f,1.2f,.7f,.46),
     "Servo" to Housing(1f,.9f,.55f,.42),
     "Stepper" to Housing(.84f,1.2f,.84f,.56),
@@ -29,6 +31,10 @@ internal val hardwareSizes = mapOf(
 
 internal fun hardware(shape: String): List<Part> {
     val h=hardwareSizes[shape] ?: return listOf(Part(shape,shape))
+    if (shape=="LED") return listOf(Part("LED","LED",width=h.width,height=h.height,depth=h.depth,
+        colour="yellow",material="Acrylic",ratings=Ratings(amps=.02f,idleAmps=.02f)))
+    if (shape=="Wire") return listOf(Part("Wire","Wire",width=h.width,height=h.height,depth=h.depth,
+        colour="red",material="Copper"))
     val metal=shape in listOf("Bolt","Axle","Bearing","Nut","Flywheel","Sprocket","Flange")
     return listOf(Part(shape,shape,width=h.width,height=h.height,depth=h.depth,
         material=if (metal) "Steel" else "PLA",colour=if (metal) "silver" else "cyan"))
@@ -55,6 +61,17 @@ internal fun Part.mesh(phase: Float?): List<Part> = buildList {
         repeat(n) { piece("Cube",w,h,d,y,c,x=r,turn=spin+360f*it/n) }
     }
     when(shape) {
+        "LED" -> {
+            val lens=if (output>0f) colour else "grey"
+            piece("Sphere",.94f,.48f,.94f,.25f,lens)
+            disc(.94f,.28f,.13f,lens)
+            disc(1f,.08f,-.05f,colour)
+            for (side in listOf(-.21f,.21f)) piece("Cylinder",.12f,.4f,.12f,-.29f,"silver",x=side)
+        }
+        "Wire" -> {
+            disc(1f,.8f,0f)
+            for (side in listOf(-.45f,.45f)) disc(.56f,.1f,side,"bronze")
+        }
         "Motor","Servo","Stepper" -> {
             val body=if (shape=="Motor") "Cylinder" else "Cube"
             piece(body,.96f,.56f,.96f,-.09f)
