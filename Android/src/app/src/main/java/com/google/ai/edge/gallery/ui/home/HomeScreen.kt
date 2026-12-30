@@ -9,14 +9,9 @@
 package com.google.ai.edge.gallery.ui.home
 
 import com.google.ai.edge.gallery.ui.common.asr.chooseInitialVoice
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,20 +20,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.ai.edge.gallery.data.Task
 import com.google.ai.edge.gallery.ui.common.tos.AppTosDialog
 import com.google.ai.edge.gallery.ui.common.tos.TosViewModel
 import com.google.ai.edge.gallery.ui.modelmanager.ModelManagerViewModel
+import com.google.ai.edge.gallery.ui.modelmanager.buildAudioTabUiState
+import com.google.ai.edge.gallery.ui.modelmanager.stopActiveVoicePreview
+import com.google.ai.edge.gallery.ui.modelmanager.createAudioTabActions
+import com.google.ai.edge.gallery.ui.modelmanager.observeAudioTabUiState
+import com.google.ai.edge.gallery.ui.common.AudioSettingsPanel
 
 private val JarvisBackground = Color(0xFF030A14)
 private val JarvisBlue = Color(0xFF35D5FF)
-private val JarvisPanel = Color(0xFF0A1929)
-private val JarvisText = Color(0xFFD7F3FF)
 private val JarvisMuted = Color(0xFF8CAEC2)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,7 +45,8 @@ fun HomeScreen(
     navigateToTaskScreen: (Task) -> Unit,
     onModelsClicked: () -> Unit,
     onNotificationsClicked: () -> Unit,
-    enableAnimation: Boolean,
+    openApp: (Page) -> Unit,
+    hosted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val uiState by modelManagerViewModel.uiState.collectAsState()
@@ -67,12 +64,20 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
-    // This flag belongs to the Home back stack entry. Back from chat must still
-    // reach Settings, even after a configuration change or a model refresh.
     var launchHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val chatTask = tasks.find { it.id == "llm_chat" }
-    val visionTask = tasks.find { it.id == "llm_ask_image" }
     val audioTask = tasks.find { it.id == "llm_ask_audio" }
+    val manual = if(!hosted && !showTosDialog) com.google.ai.edge.gallery.ui.workshop.rememberWorkshop() else null
+    val canStart = !hosted && !launchHandled && !showSettingsDialog && manual?.visible!=true && chatTask!=null
+    var voiceOptions by remember { mutableStateOf(false) }
+    val setup = if (!showTosDialog && !uiState.loadingModelAllowlist) {
+        JarvisModelSetup(modelManagerViewModel, uiState,canStart) {
+            if (canStart) {
+                launchHandled=true
+                openApp(Page.HOME)
+            }
+        }
+    } else null
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -126,148 +131,25 @@ fun HomeScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(24.dp))
-
-                    JarvisCore(enableAnimation)
-
-                    Spacer(Modifier.height(24.dp))
-
-                    Text(
-                        text = "MARK II",
-                        color = JarvisBlue,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 8.sp
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        text = if (uiState.loadingModelAllowlist)
-                            "Loading models..."
-                        else if (chatTask != null)
-                            "Ready to assist"
-                        else
-                            "Conversation unavailable",
-                        color = JarvisMuted,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(Modifier.height(28.dp))
-
-                    if (uiState.loadingModelAllowlist) {
-                        CircularProgressIndicator(
-                            color = JarvisBlue
-                        )
-                    } else {
-                        JarvisModelSetup(modelManagerViewModel, uiState) {
-                            if (!launchHandled && !showSettingsDialog && !showAllTools && chatTask != null) {
-                                launchHandled = true
-                                navigateToTaskScreen(chatTask)
+                    Spacer(Modifier.height(56.dp))
+                    Text("APPLICATIONS",color=JarvisMuted,letterSpacing=3.sp,fontSize=12.sp,
+                        modifier=Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(16.dp))
+                    AppGrid { page ->
+                        val ready=chatTask?.models?.any {
+                            it.name.equals("Gemma-4-E2B-it",true) &&
+                                uiState.modelDownloadStatus[it.name]?.status==
+                                    com.google.ai.edge.gallery.data.ModelDownloadStatusType.SUCCEEDED
+                        }==true
+                        when {
+                            page==Page.WORKSHOP && manual!=null && !ready -> {
+                                manual.message="Manual design • Set up Chatbot in Settings for voice commands."
+                                manual.visible=true
                             }
-                        }
-
-                        Button(
-                            onClick = {
-                                launchHandled = true
-                                chatTask?.let(navigateToTaskScreen)
-                            },
-                            enabled = chatTask != null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(64.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = JarvisBlue,
-                                contentColor = JarvisBackground
-                            )
-                        ) {
-                            Text(
-                                "START CONVERSATION",
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Spacer(Modifier.height(20.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement =
-                                Arrangement.spacedBy(12.dp)
-                        ) {
-
-                            JarvisControl(
-                                title = "VISION",
-                                description = "Camera and images",
-                                enabled = visionTask != null,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    visionTask?.let(navigateToTaskScreen)
-                                }
-                            )
-
-                            JarvisControl(
-                                title = "AUDIO",
-                                description = "Audio analysis",
-                                enabled = audioTask != null,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    audioTask?.let(navigateToTaskScreen)
-                                }
-                            )
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement =
-                                Arrangement.spacedBy(12.dp)
-                        ) {
-                            JarvisControl(
-                                title = "MODELS",
-                                description = "Manage AI components",
-                                modifier = Modifier.weight(1f),
-                                onClick = onModelsClicked
-                            )
-
-                            JarvisControl(
-                                title = "NOTIFICATIONS",
-                                description = "App updates",
-                                modifier = Modifier.weight(1f),
-                                onClick = onNotificationsClicked
-                            )
-                        }
-
-                        Spacer(Modifier.height(20.dp))
-
-                        TextButton(
-                            onClick = {
-                                showAllTools = !showAllTools
-                            }
-                        ) {
-                            Text(
-                                if (showAllTools)
-                                    "HIDE ADDITIONAL TOOLS"
-                                else
-                                    "VIEW ADDITIONAL TOOLS",
-                                color = JarvisBlue
-                            )
-                        }
-
-                        if (showAllTools) {
-                            tasks.forEach { task ->
-                                Spacer(Modifier.height(10.dp))
-
-                                JarvisControl(
-                                    title = task.label,
-                                    description = task.shortDescription,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        navigateToTaskScreen(task)
-                                    }
-                                )
+                            chatTask==null -> showSettingsDialog=true
+                            else -> {
+                                launchHandled=true
+                                openApp(page)
                             }
                         }
                     }
@@ -275,6 +157,8 @@ fun HomeScreen(
             }
         }
     }
+
+    if(manual!=null) com.google.ai.edge.gallery.ui.workshop.Workshop(manual)
 
     if (showTosDialog) {
         val context = LocalContext.current
@@ -295,10 +179,41 @@ fun HomeScreen(
             curFirebaseAnalytics =
                 modelManagerViewModel.readFirebaseAnalytics(),
             modelManagerViewModel = modelManagerViewModel,
+            launcherTools = {
+                Text("Models & audio",style=MaterialTheme.typography.titleMedium)
+                if(uiState.loadingModelAllowlist) CircularProgressIndicator()
+                setup?.invoke()
+                if(chatTask!=null) TextButton(onClick={ voiceOptions=true }) { Text("Voice and microphone") }
+                TextButton(onClick={showSettingsDialog=false; onModelsClicked()}) { Text("Manage models") }
+                TextButton(enabled=audioTask!=null,onClick={
+                    showSettingsDialog=false
+                    audioTask?.let(navigateToTaskScreen)
+                }) { Text("Audio analysis") }
+                TextButton(onClick={showSettingsDialog=false; onNotificationsClicked()}) { Text("Notifications") }
+                TextButton(onClick={showAllTools=!showAllTools}) {
+                    Text(if(showAllTools) "Hide other tools" else "Vision and other tools")
+                }
+                if(showAllTools) tasks.filter { it!=chatTask && it!=audioTask }.forEach { task ->
+                    TextButton(onClick={showSettingsDialog=false; navigateToTaskScreen(task)}) { Text(task.label) }
+                }
+                HorizontalDivider()
+            },
             onDismissed = {
                 showSettingsDialog = false
             }
         )
+    }
+
+    if (voiceOptions && showSettingsDialog && chatTask!=null) {
+        val audio by remember(modelManagerViewModel,chatTask) {
+            modelManagerViewModel.observeAudioTabUiState(chatTask)
+        }.collectAsState(remember(modelManagerViewModel,chatTask) { modelManagerViewModel.buildAudioTabUiState(chatTask) })
+        val actions=remember(modelManagerViewModel,chatTask) { modelManagerViewModel.createAudioTabActions(chatTask) }
+        DisposableEffect(Unit) { onDispose { modelManagerViewModel.stopActiveVoicePreview() } }
+        AlertDialog(onDismissRequest={ voiceOptions=false },
+            title={ Text("Voice and microphone") },
+            text={ AudioSettingsPanel(audio,actions,Modifier.heightIn(max=480.dp)) },
+            confirmButton={ TextButton(onClick={ voiceOptions=false }) { Text("Done") } })
     }
 
     if (uiState.loadingModelAllowlistError.isNotEmpty()) {
@@ -330,56 +245,6 @@ fun HomeScreen(
                     Text("Cancel")
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun JarvisCore(enableAnimation: Boolean) {
-    com.google.ai.edge.gallery.ui.common.Reactor(
-        Modifier.widthIn(max=320.dp).fillMaxWidth().aspectRatio(1f),
-        animate=enableAnimation,large=true)
-    com.google.ai.edge.gallery.ui.common.SystemStrip()
-}
-
-@Composable
-private fun JarvisControl(
-    title: String,
-    description: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .border(
-                1.dp,
-                JarvisBlue.copy(alpha = 0.35f),
-                RoundedCornerShape(16.dp)
-            )
-            .background(
-                JarvisPanel,
-                RoundedCornerShape(16.dp)
-            )
-            .clickable(
-                enabled = enabled,
-                onClick = onClick
-            )
-            .padding(18.dp)
-    ) {
-        Text(
-            text = title,
-            color = if (enabled) JarvisBlue else JarvisMuted,
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp
-        )
-
-        Spacer(Modifier.height(6.dp))
-
-        Text(
-            text = if (enabled) description else "Unavailable",
-            color = JarvisText,
-            fontSize = 12.sp
         )
     }
 }

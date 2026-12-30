@@ -107,6 +107,7 @@ fun SettingsDialog(
   curThemeOverride: Theme,
   curFirebaseAnalytics: Boolean,
   modelManagerViewModel: ModelManagerViewModel,
+  launcherTools: @Composable () -> Unit = {},
   onDismissed: () -> Unit,
 ) {
   var selectedTheme by remember { mutableStateOf(curThemeOverride) }
@@ -162,6 +163,7 @@ fun SettingsDialog(
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           val context = LocalContext.current
+          launcherTools()
           // Theme switcher.
           Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
             Text(

@@ -98,6 +98,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.google.ai.edge.gallery.ui.home.LocalLauncher
+import com.google.ai.edge.gallery.ui.home.Page
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -183,7 +187,15 @@ fun ChatPanel(
     val isJarvisChat = task.id == BuiltInTaskId.LLM_CHAT
     val workshop = if (isJarvisChat) com.google.ai.edge.gallery.ui.workshop.rememberWorkshop() else null
 
+    val launcher=LocalLauncher.current
+    val cover=launcher!=null && launcher.page!=Page.DETAILS
     if (workshop != null) {
+        LaunchedEffect(launcher?.page) {
+            if(launcher?.page==Page.WORKSHOP) {
+                workshop.visible=true
+                launcher.open(Page.HOME)
+            }
+        }
         androidx.compose.runtime.SideEffect {
             workshop.history = {
                 com.google.ai.edge.gallery.ui.workshop.draftHistory(
@@ -682,8 +694,14 @@ fun ChatPanel(
             )
         }
 
+        val asrDictationViewModel=rememberChatAsrDictationViewModel(context)
+        // Keep the hands-free session, model, TTS and history mounted across app switches.
+        val chatLayout=if(cover) Modifier.clearAndSetSemantics { }.layout { measurable,constraints ->
+            val panel=measurable.measure(constraints)
+            layout(panel.width,panel.height) { }
+        } else Modifier
         Column(
-            modifier = modifier
+            modifier = modifier.then(chatLayout)
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
@@ -701,8 +719,7 @@ fun ChatPanel(
                 ttsController = ttsController
             )
 
-            val asrDictationViewModel =
-                rememberChatAsrDictationViewModel(context)
+
   val jarvisHandsFreeEnabled =
     if (
         task.id == BuiltInTaskId.LLM_CHAT &&
@@ -1886,9 +1903,19 @@ fun ChatPanel(
             }
         }
 
-        SlashSkillOverlayLayer(
-            state = slashSkillOverlayState
-        )
+        if(!cover) SlashSkillOverlayLayer(state=slashSkillOverlayState)
+        if(launcher!=null) when(launcher.page) {
+            Page.HOME,Page.WORKSHOP -> launcher.home()
+            Page.CHAT -> {
+                val signal=asrDictationViewModel?.uiState?.collectAsState()?.value
+                val playing=ttsController?.playbackState?.collectAsState()?.value ==
+                    com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState.PLAYING
+                com.google.ai.edge.gallery.ui.common.CircleChat(
+                    if(signal?.isDictating==true) signal.audioLevel else 0f,playing,uiState.inProgress
+                ) { launcher.open(Page.DETAILS) }
+            }
+            Page.DETAILS -> Unit
+        }
     }
 
     if (showErrorDialog || customErrorMessage != null) {
