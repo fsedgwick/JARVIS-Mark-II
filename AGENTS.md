@@ -40,3 +40,9 @@ cd Android/src
 ## Reporting
 
 For every implementation, summarize what changed, tests/builds actually run and their outcome, remaining limitations, how to validate on-device, and the relevant commit/PR/build link. Update `JARVIS_PROJECT.md` for material architectural changes or newly verified behaviour. Keep known issues and requested features distinct from confirmed functionality.
+
+## Tablet update continuity from versionCode 61
+
+- Preserve com.jarvis.markii, the pinned certificate in scripts/verify-update.sh and existing model paths. Increase versionCode for every new tablet build. Never offer the default Gradle debug APK as a tablet update.
+- After tests and assembly, source /workspace/jarvis-android-env.sh and run scripts/sign-update.sh with a fresh absolute output filename under /workspace/JARVIS-builds. Verify the result with scripts/verify-update.sh and link the signed file. Never regenerate the key, expose signing material, or put it in Git.
+- The private signing directory is /workspace/.jarvis-signing on this computer. If missing, restore the original from the owner's secure backup or use configured Actions secrets. The build workflow skips artifact distribution when credentials are absent.

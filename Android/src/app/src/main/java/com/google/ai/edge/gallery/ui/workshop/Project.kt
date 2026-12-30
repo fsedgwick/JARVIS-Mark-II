@@ -124,6 +124,12 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     val text = input.trim().trimStart(',', '.', ':', '!', '?', '–', '-', ' ').trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
         .replaceFirst(Regex("(?i)^(?:(?:hey |okay )?jarvis[, ]+)?(?:(?:okay|ok|please|now|then|can you|could you|would you|i want you to|go ahead and|and)[, ]+)*"), "")
         .replaceFirst(Regex("(?i)[,. ]+(?:make sure .*evenly|evenly|centred|centered|please|for me|right now)$"), "")
+    if (open) {
+        val lamp=Regex("""(?:turn|switch) (?:the )?(led|light|lamp)( [0-9]+)? (on|off)""").matchEntire(text.lowercase())
+        if (lamp!=null) return WorkshopAction("light",lamp.groupValues[3],"LED"+lamp.groupValues[2])
+        val wire=Regex("""(?:wire|connect) (?:the )?(?:led|light|lamp)( [0-9]+)? to (?:the )?battery( [0-9]+)?(?: with a wire)?""").matchEntire(text.lowercase())
+        if (wire!=null) return WorkshopAction("wire","Battery"+wire.groupValues[2],"LED"+wire.groupValues[1])
+    }
     if (open && text.endsWith(" gray",true)) return workshopCommand(text.dropLast(4)+"grey",true)
     if (open && !text.contains(" then ",true)) {
         val body=requestBody(text)
@@ -139,7 +145,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
     if (text.contains(Regex("(?i) (?:and )?then "))) {
         val clauses = text.split(Regex("(?i)[,;]? (?:and )?then "))
         if (clauses.size in 2..10 && clauses.all {
-            workshopCommand(it,true)?.verb in setOf("add","size","place","move","colour","material","select","turn","scale","grip","lift","swing","drive","rotate","delta","increment","relative","link")
+            workshopCommand(it,true)?.verb in setOf("add","size","place","move","colour","material","select","turn","scale","grip","lift","swing","drive","rotate","delta","increment","relative","link","wire","light")
         } && (open || workshopCommand(clauses.first(),false)?.verb == "add")) {
             return WorkshopAction("sequence",text)
         }
@@ -152,8 +158,10 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
             "eva foam" -> "Foam"
             else -> ""
         }
-    val objects = shapes.joinToString("|") + "|servo motor|electric motor|dc motor|stepper motor|gripper|robotic arm|robot arm|triangular prism|box|ball|washer"
+    val objects = (shapes + extraNames.keys).joinToString("|") + "|l e d|led light|light|lamp|cable|servo motor|electric motor|dc motor|stepper motor|gripper|robotic arm|robot arm|triangular prism|box|ball|washer"
     fun shape(word: String) = when(word.lowercase()) {
+        "led","l e d","led light","light","lamp" -> "LED"
+        "cable" -> "Wire"
         "robot arm","robotic arm" -> "Arm"
         "electric motor","dc motor" -> "Motor"
         "servo motor" -> "Servo"
@@ -163,7 +171,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
         "ball" -> "Sphere"
         "triangular prism" -> "Triangle"
         "washer" -> "Ring"
-        else -> word.lowercase().replaceFirstChar(Char::uppercase)
+        else -> extraNames[word.lowercase()] ?: word.lowercase().replaceFirstChar(Char::uppercase)
     }
     val relation = "(?:on |to |at )?(?:the )?(top|bottom|above|below|under|left|right)(?: of)? (?:the )?(.+)"
     fun axis(word: String) = when(word.lowercase()) {

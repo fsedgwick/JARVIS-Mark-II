@@ -26,7 +26,6 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.ai.edge.gallery.AppLifecycleProvider
-import com.google.ai.edge.gallery.BuildConfig
 import com.google.ai.edge.gallery.R
 import com.google.ai.edge.gallery.common.JsonObjAndTextContent
 import com.google.ai.edge.gallery.common.ProjectConfig
@@ -141,6 +140,7 @@ import net.openid.appauth.ResponseTypeValues
 
 private const val TAG = "AGModelManagerViewModel"
 private const val TEXT_INPUT_HISTORY_MAX_SIZE = 50
+internal const val JARVIS_CATALOGUE = "jarvis_catalogue.json"
 private const val MODEL_ALLOWLIST_FILENAME = "model_allowlist.json"
 private const val ALLOWLIST_BASE_URL =
   "https://raw.githubusercontent.com/google-ai-edge/gallery/refs/heads/main/model_allowlists"
@@ -2519,9 +2519,19 @@ constructor(
               }
 
               if (modelAllowlist == null) {
-                // Load from github.
-                var version = BuildConfig.VERSION_NAME.replace(".", "_")
-                val url = getAllowlistUrl(version)
+                // JARVIS and upstream Gallery have independent release numbers.
+                modelAllowlist = try {
+                  context.assets.open(JARVIS_CATALOGUE).bufferedReader().use {
+                    Gson().fromJson(it, ModelAllowlist::class.java)
+                  }
+                } catch (e: Exception) {
+                  Log.e(TAG, "Unable to read packaged catalogue", e)
+                  null
+                }
+              }
+
+              if (modelAllowlist == null) {
+                val url = "$ALLOWLIST_BASE_URL/1_0_25.json"
                 Log.d(TAG, "Loading model allowlist from internet. Url: $url")
                 val data = allowlistFetcher(url)
                 modelAllowlist = data?.jsonObj
@@ -3039,9 +3049,6 @@ constructor(
   fun isModelDownloaded(model: Model): Boolean = storageManager.isModelDownloaded(model)
 }
 
-private fun getAllowlistUrl(version: String): String {
-  return "$ALLOWLIST_BASE_URL/${version}.json"
-}
 
 /**
  * Returns the current accelerator for the given model.

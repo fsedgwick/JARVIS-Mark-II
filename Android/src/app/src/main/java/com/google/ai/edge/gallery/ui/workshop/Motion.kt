@@ -3,6 +3,8 @@ package com.google.ai.edge.gallery.ui.workshop
 import kotlin.math.*
 
 internal val catalogue = linkedMapOf(
+    "LED" to "light lamp diode bulb led module",
+    "Wire" to "cable electrical lead conductor",
     "Gear" to "cog toothed wheel transmission",
     "Sprocket" to "chain gear drive",
     "Pulley" to "belt drive wheel",
@@ -29,7 +31,7 @@ internal val catalogue = linkedMapOf(
     "Ring" to "washer hollow cylinder", "Cone" to "point nose",
     "Pyramid" to "roof", "Sphere" to "ball round",
     "Tower" to "building", "Rocket" to "spacecraft", "Bridge" to "structure", "Table" to "desk"
-)
+) + extras.mapValues { it.value.keywords }
 
 internal fun searchParts(query: String): List<String> {
     val terms = query.lowercase().trim().split(Regex("\\s+"))

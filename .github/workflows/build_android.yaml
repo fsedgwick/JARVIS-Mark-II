@@ -32,9 +32,32 @@ jobs:
       - name: Build JARVIS
         run: ./gradlew :app:assembleDebug
 
+      - name: Sign and verify tablet update
+        id: signing
+        env:
+          SIGNING_STORE: ${{ secrets.JARVIS_UPDATE_STORE }}
+          SIGNING_PASSWORD: ${{ secrets.JARVIS_UPDATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SIGNING_STORE" || -z "$SIGNING_PASSWORD" ]]; then
+            echo "::warning::Build check only. No update key configured. No temporary debug APK will be distributed."
+            echo "Build verified without an update key. Use the signed workspace APK." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          umask 077
+          export JARVIS_SIGNING_DIR="$(mktemp -d)"
+          trap 'rm -rf "$JARVIS_SIGNING_DIR"' EXIT
+          printf '%s' "$SIGNING_STORE" | base64 --decode > "$JARVIS_SIGNING_DIR/updates.p12"
+          printf '%s' "$SIGNING_PASSWORD" > "$JARVIS_SIGNING_DIR/password"
+          unset SIGNING_STORE SIGNING_PASSWORD
+          export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
+          ../../scripts/sign-update.sh "$RUNNER_TEMP/JARVIS.apk"
+          echo "verified=true" >> "$GITHUB_OUTPUT"
+
       - name: Upload JARVIS APK
+        if: steps.signing.outputs.verified == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Mark-II
-          path: Android/src/app/build/outputs/apk/debug/*.apk
+          path: ${{ runner.temp }}/JARVIS.apk
           if-no-files-found: error

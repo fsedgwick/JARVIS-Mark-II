@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -47,6 +48,12 @@ internal class WorkshopState(
     var through by mutableStateOf(false)
     val drawing get() = tool=="Tools" && brush!="Cursor"
     var snapping by mutableStateOf(true)
+    var micActive by mutableStateOf(false)
+    var speaking by mutableStateOf(false)
+    var level by mutableFloatStateOf(0f)
+    var focused by mutableStateOf(false)
+    var wireframe by mutableStateOf(true)
+    var explode by mutableStateOf(false)
     var tool by mutableStateOf("Add")
     var transition by mutableStateOf<Transition?>(null)
     var visible by mutableStateOf(false)
@@ -153,15 +160,18 @@ internal class WorkshopState(
     }
 
     private var proposedScene: Project? = null
-    private fun ask(question: String, voice: Boolean, editing: Boolean=false) {
-        val scene=project
+    private var priorRequest: Pair<Project,String>? = null
+    private fun ask(question: String, voice: Boolean, editing: Boolean=false, scene: Project=project) {
+        if (priorRequest?.first?.sameDesign(scene)!=true) exchange=""
+        priorRequest=scene to question
         val title=name
-        val prompt=if(editing) scene.editPrompt(question,exchange) else scene.questionPrompt(title,question,exchange)
+        val context=exchange
         thinking=true
         message=if(editing) "Checking the requested edit…" else "Reviewing the current design…"
         advice=scope.launch {
             val response=try {
-                withTimeoutOrNull(if(editing) 15000L else 45000L) { answer(prompt) }.orEmpty().trim()
+                val prompt=if(editing) scene.editPrompt(question,context) else scene.questionPrompt(title,question,context)
+                withTimeoutOrNull(45000L) { answer(prompt) }.orEmpty().trim()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ""
@@ -169,8 +179,8 @@ internal class WorkshopState(
             ensureActive()
             thinking=false
             if (!visible || !unlocked()) return@launch
-            if (project!=scene || name!=title) {
-                message="The design changed. Ask again for the current version."
+            if (!scene.sameDesign(project)) {
+                report("Parts or settings changed while I was checking. Please repeat the edit.",voice)
                 return@launch
             }
             if (editing) {
@@ -191,11 +201,15 @@ internal class WorkshopState(
     }
 
     fun endSession() {
+        focused=false
+        explode=false
         carvingJob?.cancel()
         cancelAdvice()
         if (confirm?.verb=="proposal") confirm=null
         proposedScene=null
+        priorRequest=null
         exchange=""
+        lastRequest=""
         planning?.cancel()
         building=false
         guided=false
@@ -219,10 +233,11 @@ internal class WorkshopState(
             ensureActive()
             building=false
             if (!visible || !unlocked()) return@launch endSession()
-            if (snapshot!=project || title!=name || saving) return@launch report("The project changed. Please try again.",voice)
+            if (!snapshot.sameDesign(project) || title!=name || saving) return@launch report("The project changed. Please try again.",voice)
             val (result, skipped) = draftFrom(output.lines())
             val fallback=result.parts.isEmpty()
-            val next=if (fallback && !output.trim().equals("NONE",true)) draftFrom(suggestedParts(dialogue)).first else result
+            val local=if (fallback && !output.trim().equals("NONE",true)) describedAssembly(dialogue) else null
+            val next=local ?: if (fallback && !output.trim().equals("NONE",true)) draftFrom(suggestedParts(dialogue)).first else result
             if (next.parts.isEmpty()) return@launch report("I need a starting shape. Try saying add a cylinder.",voice)
             exchange=""
             project=next
@@ -232,6 +247,7 @@ internal class WorkshopState(
             savedName=""
             tool="Parts"
             val note=when {
+                local!=null -> "I used your last matching description. Please check the layout."
                 fallback -> "I could only match part names. Check their placement."
                 skipped>0 -> "I skipped $skipped unsupported or unchanged steps."
                 else -> "Please check the layout."
@@ -267,6 +283,15 @@ internal class WorkshopState(
         }
     }
 
+    var lastRequest by mutableStateOf("")
+        private set
+
+    fun setCamera(label:String) {
+        val start=project
+        project=start.cameraView(label)
+        if(!running && !explode && start!=project) transition=Transition(start,project,WorkshopAction("orbit"))
+    }
+
     fun command(text: String, voice: Boolean = false): Boolean {
         val command = if (visible && savedName.isNotEmpty()) {
             text.replace(Regex("(?i) (?:to|in|on) (?:the )?project " + Regex.escape(savedName) + "[.!?]*$"),"")
@@ -275,18 +300,92 @@ internal class WorkshopState(
             Regex("(?i) (?:to|into|in|on) (?:(?:my|this|the|our|the current) )?(?:project|design|model|workshop|workspace|workbench|scene)(?: please)?$"), ""
         ) else command
         val body=requestBody(cleaned)
-        val editing=visible && wantsEdit(body)
+        if(unlocked() && !building && !saving && confirm==null) presentationCommand(body)?.let {
+            lastRequest=text.take(500)
+            act(it,voice=voice)
+            return true
+        }
+        if (visible && unlocked() && confirm==null && !building && !saving) {
+            val view=body.removePrefix("show ").removePrefix("the ").removeSuffix(" view")
+            val status=when(view) {
+                "wireframe","wire frame" -> { wireframe=true; "Wireframe view." }
+                "solid" -> { wireframe=false; "Solid view." }
+                "full screen","fullscreen","hide controls","hologram mode" -> {
+                    focused=true
+                    shopping=false
+                    libraryOpen=false
+                    if(view=="hologram mode") wireframe=true
+                    "Full screen."
+                }
+                "controls","exit full screen","exit fullscreen","restore controls" -> { focused=false; "Controls restored." }
+                "separate all the components","separate the parts","separate everything","explode","exploded","explode the model" -> {
+                    explode=project.parts.size>1
+                    if(explode) { running=false; "Exploded view." } else "Add at least two parts first."
+                }
+                "assemble","assembled","reassemble","reassemble everything" -> { explode=false; "Assembled view." }
+                "arm controls","motion controls" -> { tool="Motion"; "Motion controls." }
+                "front","top","side","3d" -> {
+                    setCamera(view)
+                    "$view view."
+                }
+                else -> null
+            }
+            if(status!=null) {
+                lastRequest=text.take(500)
+                report(status,voice)
+                return true
+            }
+        }
+        val follow=visible && followThrough.matches(body)
+        if (follow && unlocked() && !building && confirm==null && !saving) {
+            cancelAdvice()
+            val prior=priorRequest
+            if (prior==null || !prior.first.sameDesign(project)) {
+                report("Which part should I change, and how?",voice)
+                return true
+            }
+            val (scene,request)=prior
+            val original=requestBody(request).replaceFirst(instructionPrefix,"")
+            // Only replay a complete, validated user command. Model text needs approval.
+            val step=scene.proposedEdit(original)
+            if (step!=null) {
+                project=project.copy(selected=scene.selected)
+                act(step,voice=voice)
+            } else ask(original,voice,true,scene)
+            return true
+        }
+        if(visible && unlocked() && !building && confirm==null) quickAddition(body)?.let {
+            lastRequest=text.take(500)
+            act(it,voice=voice)
+            return true
+        }
+        val spoken = spokenBuild(requestBody(command),visible)
+        val build=openingBuild(requestBody(command))
+        val editing=build!=null || (visible && editIntent(body))
         val compound=body.replace(Regex("""[,]? and (?=(?:make|move|rotate|paint|add|change|set|adjust|increase|reduce|decrease|resize|connect) )""")," then ")
         val adviceOnly=visible && Regex("""^(?:how (?:can|do|would|should) i|should i|tell me how|explain|don't|do not|what if|what would)\b""").containsMatchIn(body)
         val action=when {
             adviceOnly -> null
-            visible && confirm?.verb=="proposal" && body in setOf("yes","yes please","apply","do it","yes do it") -> WorkshopAction("confirm")
+            visible && confirm?.verb=="proposal" && ((follow && !body.startsWith("no")) || body in setOf("yes","yes please","apply")) -> WorkshopAction("confirm")
             visible && confirm?.verb=="proposal" && body in setOf("no","no thanks") -> WorkshopAction("cancel")
+            spoken!=null -> spoken
+            build!=null && workshopCommand(command,visible)?.verb!="draft" -> null
             editing && compound!=body -> workshopCommand(compound,true)
             else -> workshopCommand(command,visible)
                 ?: cleaned.takeIf { it!=command }?.let { workshopCommand(it,true) }
                 ?: body.takeIf { editing }?.let { workshopCommand(it,true) }
         }?.takeUnless { editing && it.verb=="measure" && !body.startsWith("give") }
+        if (action==null && build!=null && unlocked() && !building && !saving && confirm==null) {
+            visible=true
+            if (voice) guided=true
+            lastRequest=text.take(500)
+            cancelAdvice()
+            ask(build,voice,true)
+            return true
+        }
+        if (unlocked() && (visible || action!=null) && confirm==null && !building) {
+            lastRequest=text.take(500)
+        }
         if (visible && unlocked() && !building && confirm==null) {
             project.partAnswer(command)?.let {
                 cancelAdvice()
@@ -302,7 +401,11 @@ internal class WorkshopState(
             when {
                 confirm!=null -> report("Please confirm or cancel.",voice)
                 calculation!=null -> report(calculation,voice)
-                else -> ask(text,voice,editing)
+                else -> {
+                    val question=Regex("""^(?:how|what|why|where|when|who|which|is|are|does|did|should|would|could|can|tell|describe|show|recommend|suggest|help|give me advice)\b""").containsMatchIn(body)
+                    val blocked=Regex("""\b(?:never|not|don't|explain|instructions|tutorial)\b""").containsMatchIn(body)
+                    ask(text,voice,!adviceOnly && !blocked && (editing || !question))
+                }
             }
             return true
         }
@@ -312,7 +415,11 @@ internal class WorkshopState(
 
     fun act(action: WorkshopAction, approved: Boolean = false, voice: Boolean = false) {
         if (saving) return report("Still saving. Please repeat the edit when saving finishes.",voice)
-        cancelAdvice()
+        if (action.verb !in setOf("select","reset","orbit")) {
+            cancelAdvice()
+            priorRequest=null
+            exchange=""
+        }
         if (action.verb=="finish") {
             endSession()
             confirm=null
@@ -330,11 +437,14 @@ internal class WorkshopState(
         if (action.verb=="proposal") {
             val snapshot=proposedScene
             proposedScene=null
-            val step=if (approved && snapshot==project && unlocked()) project.proposedEdit(action.value) else null
-            if (step==null) return report("The design changed. Please ask again.",voice)
+            val step=if (approved && snapshot!=null && snapshot.sameDesign(project) && unlocked()) snapshot.proposedEdit(action.value) else null
+            if (step==null || snapshot==null) return report("The design changed. Please ask again.",voice)
+            project=project.copy(selected=snapshot.selected)
             return act(step,voice=voice)
         }
+        explode=false
         transition = null
+        if (!visible && voice && action.verb in setOf("add","sequence")) guided=true
         visible = true
         val value = action.value.trim().ifEmpty { if (action.verb == "save") name.trim() else "" }
         val key = library.keys.find { it.equals(value, true) }
@@ -353,6 +463,23 @@ internal class WorkshopState(
         if (action.verb!="reverse") running=false
         if (action.verb in listOf("close","new","open")) endSession()
         when (action.verb) {
+            "inspect" -> {
+                val index=p.locate(value)
+                if(index<0) return report("Which part should I highlight?",voice)
+                project=p.copy(selected=index)
+                val part=p.parts[index]
+                tool="Edit"
+                report("${part.name}, ${part.material}, ${dimensions(part.width,part.height,part.depth)}.",voice)
+            }
+            "swapDrive" -> {
+                val (next,note)=p.replaceDrive(action)
+                if(next!=p) {
+                    previous=p
+                    project=next
+                    tool="Motion"
+                }
+                report(note,voice)
+            }
             "optimise" -> {
                 val title = name
                 building = true
@@ -362,10 +489,10 @@ internal class WorkshopState(
                     ensureActive()
                     building = false
                     if (!visible || !unlocked()) return@launch endSession()
-                    if (project != p || name != title || saving) return@launch report("Project changed. Try again.", voice)
+                    if (!p.sameDesign(project) || name != title || saving) return@launch report("Project changed. Try again.", voice)
                     if (result != p) {
                         previous = p
-                        project = result
+                        project = result.copy(yaw=project.yaw,pitch=project.pitch,zoom=project.zoom)
                     }
                     report(summary, voice)
                 }
@@ -404,7 +531,7 @@ internal class WorkshopState(
                 }
                 if (p!=project) previous=p
                 val result=project.simulation()
-                running=result.scene.hasFreeArm() || result.scene.links.any { it.kind!="fixed" && it.speed!=0f }
+                running=result.scene.parts.any { it.shape=="LED" && it.output>0f } || result.scene.hasFreeArm() || result.scene.links.any { it.kind!="fixed" && it.speed!=0f }
                 report((if(running) "Simulation running. " else "Static check. ")+result.report,voice)
             }
             "stop" -> report("Preview stopped.",voice)
@@ -435,7 +562,10 @@ internal class WorkshopState(
                 }
             }
             "reset" -> { project = p.copy(yaw=-30f,pitch=22f,zoom=1f); report("View reset.",voice) }
-            "show" -> report("Workshop ready, sir.",voice)
+            "show" -> {
+                if (voice) guided=true
+                report("Workshop ready, sir.",voice)
+            }
             "projects" -> { libraryOpen = true; report("${library.size} saved projects.",voice) }
             "shop" -> shop(voice)
             "undo" -> {
@@ -490,39 +620,55 @@ internal fun Workshop(state: WorkshopState) {
     val export = rememberExport(state)
     val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (!state.visible || life != Lifecycle.State.RESUMED) return
+    var correction by remember { mutableStateOf<String?>(null) }
     DisposableEffect(state) { onDispose { state.endSession() } }
     fun act(verb: String, value: String = "") = state.act(WorkshopAction(verb, value))
     Dialog(onDismissRequest = { act("close") }, properties = DialogProperties(
         usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
     )) {
-        Surface(color = ink, contentColor = Color.White, modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().imePadding().padding(12.dp)) {
+        val entrance=remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(Unit) { entrance.animateTo(1f,androidx.compose.animation.core.tween(220)) }
+        Surface(color = ink, contentColor = Color.White, modifier = Modifier.fillMaxSize().graphicsLayer {
+            alpha=entrance.value
+            scaleX=.965f+.035f*entrance.value
+            scaleY=scaleX
+        }) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 // Keep the focused field mounted even when the soft keyboard reduces height.
                 val compact = state.searchFocused && WindowInsets.ime.getBottom(LocalDensity.current)>0
-                if (!compact) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("JARVIS  /  3D", color = cyan, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-                        if (state.guided) TextButton(onClick={ act("finish") }) { Text("Finish",color=cyan) }
-                        TextButton(onClick = { state.shopping = false; state.libraryOpen = !state.libraryOpen }) {
-                            Text(if (state.libraryOpen) "Bench" else "Projects", color = cyan)
+                val full=state.focused && !state.shopping && !state.libraryOpen
+                if (!compact && !full) {
+                    Row(Modifier.fillMaxWidth().deck().padding(horizontal=10.dp,vertical=4.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Column {
+                            Text("J.A.R.V.I.S.",color=cyan,letterSpacing=2.sp,fontSize=14.sp)
+                            Text("WORKSHOP",color=Color.White,fontSize=11.sp,letterSpacing=1.sp)
                         }
-                        TextButton(onClick = { act("new") }) { Text("New", color = cyan) }
-                        TextButton(onClick = { act("close") }) { Text("Close", color = cyan) }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(state.name, { state.name = it.take(48) }, Modifier.weight(1f),
-                            label = { Text("Project name") }, singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White, unfocusedLabelColor = cyan, focusedLabelColor = cyan))
-                        TextButton(onClick = { act("save", state.name) }, enabled = !state.saving) {
-                            Text(if (state.saving) "Saving…" else if (state.dirty) "Save •" else "Save", color = cyan)
+                        OutlinedTextField(state.name,{ state.name=it.take(48) },Modifier.weight(1f),
+                            placeholder={ Text("Untitled",color=cyan) },singleLine=true,
+                            colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White))
+                        StudioKey(if(state.saving) "Saving…" else if(state.dirty) "Save •" else "Save",true) {
+                            if(!state.saving) act("save",state.name)
                         }
+                        StudioKey("Close") { act("close") }
                     }
+                    if(state.thinking || state.building || state.saving) LinearProgressIndicator(
+                        modifier=Modifier.fillMaxWidth(),color=cyan,trackColor=panel)
+                    if (state.lastRequest.isNotBlank()) Text("Heard • "+state.lastRequest,
+                        Modifier.fillMaxWidth().clickable { correction=state.lastRequest },
+                        color=Color.LightGray, fontSize=13.sp, maxLines=1,
+                        overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if (state.message.isNotBlank()) key(state.message) {
                         Text(state.message, Modifier.heightIn(max=88.dp).verticalScroll(rememberScrollState()), color=cyan, fontSize=13.sp)
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment=Alignment.CenterVertically) {
-                        Button(onClick={ state.act(WorkshopAction(if(state.running) "stop" else "start",amount=-1f)) }) {
+                        StudioKey("Command",state.thinking) { correction=state.lastRequest }
+                        TextButton(onClick={ state.shopping=false; state.libraryOpen=!state.libraryOpen }) {
+                            Text(if(state.libraryOpen) "Bench" else "Projects",color=cyan)
+                        }
+                        TextButton(onClick={ act("new") }) { Text("New",color=cyan) }
+                        if(state.guided) TextButton(onClick={ act("finish") }) { Text("Finish",color=cyan) }
+                        Button(colors=ButtonDefaults.buttonColors(containerColor=cyan,contentColor=ink),onClick={ state.act(WorkshopAction(if(state.running) "stop" else "start",amount=-1f)) }) {
                             Text(if(state.running) "Stop simulation" else "Run simulation")
                         }
                         TextButton(onClick={ state.weightDialog=true }) { Text("Weight",color=cyan) }
@@ -548,27 +694,42 @@ internal fun Workshop(state: WorkshopState) {
                     }
                 } else {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        if (maxWidth >= 720.dp) {
-                            Row {
-                                Viewport(state, Modifier.weight(1f).fillMaxHeight())
-                                Tools(state, Modifier.width(300.dp).fillMaxHeight())
+                        if(full) {
+                            StudioCanvas(state,Modifier.fillMaxSize()) { Viewport(state,it) }
+                        } else if (maxWidth >= 720.dp) {
+                            val wide=maxWidth>=1000.dp
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                if(wide) Assembly(state)
+                                if(!compact) StudioCanvas(state,Modifier.weight(1f).fillMaxHeight()) { Viewport(state,it) }
+                                Tools(state,Modifier.width(if(wide) 324.dp else 286.dp).fillMaxHeight().deck())
                             }
                         } else {
                             Column {
-                                Viewport(state, Modifier.weight(1f).fillMaxWidth())
-                                Tools(state, Modifier.heightIn(max = 210.dp).fillMaxWidth())
+                                if(!compact) StudioCanvas(state,Modifier.weight(1f).fillMaxWidth()) { Viewport(state,it) }
+                                Tools(state,Modifier.fillMaxWidth().weight(if(compact) 1f else .72f).deck())
                             }
                         }
                     }
                 }
             }
         }
+        correction?.let { input ->
+            AlertDialog(onDismissRequest={ correction=null },
+                title={ Text("Workshop command") },
+                text={ OutlinedTextField(input,{ correction=it.take(500) },
+                    label={ Text("New command or correction") },maxLines=5,
+                    supportingText={ Text("Runs as a new command. Undo the last edit first if needed.") }) },
+                confirmButton={ TextButton(enabled=input.isNotBlank() && !state.building && !state.saving,
+                    onClick={ correction=null; state.command(input.trim()) }) { Text("Run") } },
+                dismissButton={ TextButton(onClick={ correction=null }) { Text("Cancel") } })
+        }
         if (state.weightDialog) WeightDialog(state)
         state.confirm?.let { pending ->
             val proposal = pending.verb=="proposal"
             val overwrite = pending.verb == "save"
             AlertDialog(onDismissRequest = { state.confirm = null },
-                title = { Text(if (proposal) "Apply edit? ${pending.value}" else if (overwrite) "Replace ${pending.value}?" else "Discard unsaved changes?") },
+                text = { if (proposal) Text(pending.value,Modifier.verticalScroll(rememberScrollState())) },
+                title = { Text(if (proposal) "Apply these changes?" else if (overwrite) "Replace ${pending.value}?" else "Discard unsaved changes?") },
                 confirmButton = { TextButton(onClick = {
                     act("confirm")
                 }) { Text(if (proposal) "Apply" else if (overwrite) "Replace" else "Discard") } },
@@ -586,10 +747,11 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
     val scroll = rememberScrollState()
     LaunchedEffect(tab,query) { scroll.scrollTo(0) }
     Column(modifier.padding(horizontal = 8.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            for (label in listOf("Add","Tools","Power","Edit","Motion","Joints","Parts")) {
-                TextButton(onClick={focus.clearFocus(); state.tool=label}) {
-                    Text(if (label=="Add") "Add part" else label,color=if(tab==label) cyan else Color.White)
+        for (line in listOf(listOf("Add","Edit","Motion","Parts"),listOf("Tools","Joints","Power"))) {
+            Row(Modifier.padding(top=3.dp),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                for(label in line) StudioKey(label,tab==label,Modifier.weight(1f)) {
+                    focus.clearFocus()
+                    state.tool=label
                 }
             }
         }
@@ -600,21 +762,25 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
                 label={Text("Search parts",color=cyan)},placeholder={Text("motor, claw, wheel…")},
                 colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White))
         }
-        Column(Modifier.verticalScroll(scroll)) {
-        if (tab=="Power") PowerPanel(state) else if (tab=="Tools") DrawingTools(state) else if (tab=="Joints") JointControls(state) else if (tab=="Add") {
-            val results = remember(query) { searchParts(query) }
-            if (results.isEmpty()) Text("No matches • Try a shape or mechanism")
-            for (row in results.chunked(3)) {
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { shape ->
-                        TextButton(modifier=Modifier.weight(1f),onClick={
-                            state.act(WorkshopAction("add",shape))
-                            state.search=""
-                            focus.clearFocus()
-                        }) { Text(shape,color=cyan) }
+        if(tab=="Add") {
+            val results=remember(query) { searchParts(query) }
+            val grid=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            LaunchedEffect(query) { grid.scrollToItem(0) }
+            if(results.isEmpty()) Text("No matches • Try a shape or mechanism")
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns=androidx.compose.foundation.lazy.grid.GridCells.Adaptive(92.dp),
+                state=grid,modifier=Modifier.weight(1f)) {
+                items(results.size,key={results[it]}) { i ->
+                    PartTile(results[i],Modifier.fillMaxWidth()) {
+                        state.act(WorkshopAction("add",results[i]))
+                        state.search=""
+                        focus.clearFocus()
                     }
                 }
             }
+        } else Column(Modifier.verticalScroll(scroll)) {
+        if (tab=="Power") PowerPanel(state) else if (tab=="Tools") DrawingTools(state) else if (tab=="Joints") {
+            JointControls(state)
         } else if (tab=="Parts") {
             TextButton(onClick={state.act(WorkshopAction("reset"))}) { Text("Reset view",color=cyan) }
             p.parts.forEachIndexed { i, item ->
@@ -699,11 +865,18 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
     val progress=remember(motion) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(motion) {
         if (motion!=null) {
-            progress.animateTo(1f,androidx.compose.animation.core.tween(340))
+            progress.animateTo(1f,androidx.compose.animation.core.tween(if(motion.action.verb=="orbit") 240 else 300))
             if (state.transition===motion) state.transition=null
         }
     }
-    val p = motion?.frame(progress.value) ?: state.project
+    val inspect=state.explode && !state.running && state.project.parts.size>1
+    val separation by androidx.compose.animation.core.animateFloatAsState(
+        if(inspect) 1f else 0f,androidx.compose.animation.core.tween(410),label="Separate components")
+    val separating=separation>0f && !state.running && state.project.parts.size>1
+    val p = if(separating) {
+        val spread=remember(state.project) { Transition(state.project,state.project.exploded(),WorkshopAction("expand")) }
+        spread.frame(separation)
+    } else motion?.frame(progress.value) ?: state.project
     var elapsed by remember { mutableFloatStateOf(0f) }
     val simulation = remember(p,state.running) { if(state.running) p.simulation() else null }
     val preview = simulation?.scene ?: p
@@ -737,18 +910,32 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
     val fixed = remember(preview,state.running) {
         if (state.running) preview.stationaryFaces() else emptyMap()
     }
+    val editFaces=remember { EditFaces() }
     val faces = remember(preview, time) {
         val frame=if(time!=null && preview.hasFreeArm()) preview.previewArms(time) else preview
-        frame.faces(time,fixed)
+        if(time==null) editFaces.render(frame) else frame.faces(time,fixed)
     }
     val latestFaces by rememberUpdatedState(faces)
     var trace by remember { mutableStateOf(emptyList<Offset>()) }
     var dragging by remember { mutableStateOf(false) }
     var alignment by remember { mutableStateOf<SnapResult?>(null) }
     var overBin by remember { mutableStateOf(false) }
-    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xff081d30))) {
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xff103956),ink))).border(1.dp,cyan.copy(alpha=.34f),RoundedCornerShape(14.dp))) {
         Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Drag corners to resize, circle to rotate, part to move, space to orbit, pinch to zoom." }
-            .pointerInput(state) {
+            .pointerInput(state,inspect,separating,p.zoom.takeIf { inspect }) {
+                if(separating && !inspect) return@pointerInput
+                if(inspect) {
+                    detectTapGestures { at ->
+                        val scale=minOf(size.width,size.height)*p.zoom/5f
+                        val hit=latestFaces.lastOrNull { it.contains((at.x-size.width/2f)/scale,(at.y-size.height/2f)/scale) }
+                        if(hit!=null) {
+                            state.project=state.project.copy(selected=hit.index)
+                            state.explode=false
+                            state.tool="Edit"
+                        }
+                    }
+                    return@pointerInput
+                }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (state.carvingJob?.isActive==true) return@awaitEachGesture
@@ -851,6 +1038,15 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             }) {
             val scale = size.minDimension * p.zoom / 5
             val grid = 28.dp.toPx()
+            if(state.wireframe) {
+                val r=size.minDimension*.34f
+                val origin=center+Offset(0f,size.height*.34f)
+                for(f in listOf(1f,.95f,.73f)) {
+                    val span=Offset(r*f,r*.16f*f)
+                    drawOval(cyan.copy(.24f),origin-span,androidx.compose.ui.geometry.Size(span.x*2,span.y*2),
+                        style=Stroke(1.dp.toPx()))
+                }
+            }
             val line = cyan.copy(alpha = .08f)
             for (i in 0..(size.width/grid).toInt()) {
                 val x = center.x % grid + grid*i
@@ -861,21 +1057,58 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 drawLine(line, Offset(0f,y), Offset(size.width,y))
             }
             drawCircle(cyan.copy(alpha = .14f), size.minDimension*.41f, style = Stroke(1.dp.toPx()))
+            // Show the selected supply as a cable pair behind the device housings.
+            for (device in preview.parts.filter { it.shape=="LED" || it.shape in electricalDrives }) {
+                val supply = preview.parts.find { it.shape=="Battery" && it.name==device.ratings.source } ?: continue
+                val camera=Rotation(0f,p.yaw,0f)
+                val tilt=Rotation(p.pitch,0f,0f)
+                fun terminal(part: Part): Offset {
+                    val v=camera.apply(part.x,part.y,part.z)
+                    return center+Offset(v.x,-tilt.apply(v.x,v.y,v.z).y)*scale
+                }
+                val a=terminal(supply)
+                val b=terminal(device)
+                for (side in listOf(-1,1)) {
+                    val dy=side*2.dp.toPx()
+                    val lineY=maxOf(a.y,b.y)+scale*.65f+dy
+                    val cable=Path().apply {
+                        moveTo(a.x+dy,a.y)
+                        cubicTo(a.x+dy,lineY,b.x+dy,lineY,b.x+dy,b.y)
+                    }
+                    drawPath(cable,if(side<0) Color(0xffff635c) else Color(0xff649ae8),style=Stroke(2.dp.toPx()))
+                }
+            }
+            val path=Path()
+            val wireframe=state.wireframe
             faces.forEach { face ->
                 val part = p.parts[face.index]
                 val rgb = Color(paintValue(face.tint ?: part.colour))
-                val path = Path()
+                path.reset()
                 face.vertices.forEachIndexed { i, point ->
                     val x = center.x + point.x*scale
                     val y = center.y + point.y*scale
                     if (i == 0) path.moveTo(x,y) else path.lineTo(x,y)
                 }
                 path.close()
-                val shade = face.shade
-                drawPath(path, Color(rgb.red*shade, rgb.green*shade, rgb.blue*shade))
+                val shade = if (preview.parts[face.index].shape=="LED" && preview.parts[face.index].output>0f &&
+                    face.tint==part.colour) 1f else face.shade
                 val selected = face.index == p.selected
-                if (part.carving==null) drawPath(path, if (selected) Color.White.copy(alpha = if (part.shape == "Cube") .9f else .24f)
+                if(wireframe) {
+                    drawPath(path,cyan.copy(alpha=.05f))
+                    if(selected) drawPath(path,cyan.copy(.12f),style=Stroke(3.dp.toPx()))
+                    drawPath(path,if(selected) Color(0xffffbc68) else cyan.copy(alpha=.56f),
+                        style=Stroke(if(selected) 1.25.dp.toPx() else .65.dp.toPx()))
+                    return@forEach
+                }
+                drawPath(path, Color(rgb.red*shade, rgb.green*shade, rgb.blue*shade))
+                if (part.carving==null) drawPath(path, if (selected) cyan.copy(alpha = if (part.shape == "Cube") .9f else .24f)
                     else rgb.copy(alpha = .34f), style = Stroke(if (selected) 1.4f else 1f))
+            }
+            if(!state.running && p.current!=null && !dragging) {
+                val pt=center+BenchView(p.yaw,p.pitch).center(requireNotNull(p.current))*scale
+                val corner=Offset(minOf(size.width*.32f,135.dp.toPx()),54.dp.toPx())
+                drawLine(cyan.copy(.6f),corner,pt,1.dp.toPx())
+                drawCircle(cyan,3.dp.toPx(),pt)
             }
             if (trace.isNotEmpty()) {
                 val width=(state.diameter/MM*scale).coerceAtLeast(2.dp.toPx())
@@ -912,13 +1145,13 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             Text("${part.name}  •  ${part.material}  •  ~${part.grams.fmt()} g\n${dimensions(part.width,part.height,part.depth)}",
                 Modifier.align(Alignment.TopStart).padding(end=70.dp).background(ink.copy(alpha=.85f)).padding(6.dp),
                 fontSize=12.sp, color=cyan)
-            Box(Modifier.align(Alignment.TopEnd).size(68.dp).background(
+            if(!inspect && !state.running) Box(Modifier.align(Alignment.TopEnd).size(68.dp).background(
                 if (overBin) Color(0xffdf3245) else Color(0xff461e30),RoundedCornerShape(12.dp))
                 .semantics { contentDescription="Drag part here to delete" },contentAlignment=Alignment.Center) {
                 Text(if (overBin) "Drop" else "🗑 Bin", color=Color.White)
             }
         }
-        if (!state.drawing && !state.running && !dragging && p.current!=null) {
+        if (!separating && !inspect && !state.drawing && !state.running && !dragging && p.current!=null) {
             Canvas(Modifier.fillMaxSize()) {
                 val handles=faces.handles(p.selected,center,size.minDimension*p.zoom/5,density) ?: return@Canvas
                 val corners=handles.corners
@@ -944,7 +1177,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 Text("+  Build a robotic arm", color = cyan)
             }
         }
-        Text(if (overBin) "Release to remove" else if (dragging) when {
+        Text(if(inspect) "EXPLODED   /   Tap a part to edit in place" else if (overBin) "Release to remove" else if (dragging) when {
             alignment?.dock!=null -> "Snap • ${alignment?.dock}"
             alignment?.alignedX==true || alignment?.alignedY==true -> "Centre aligned"
             else -> "Drop in bin to remove"

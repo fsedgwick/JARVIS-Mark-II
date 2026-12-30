@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun PowerPanel(state: WorkshopState) {
     val scene=state.project
-    val devices=scene.parts.filter { it.shape=="Battery" || it.shape in electricalDrives }
+    val devices=scene.parts.filter { it.shape=="Battery" || it.shape=="LED" || it.shape in electricalDrives }
     val cyan=Color(0xff60eaff)
     Text("Power • Select a device",color=cyan)
     Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -22,12 +22,14 @@ internal fun PowerPanel(state: WorkshopState) {
     }
     val device=scene.current
     if (device==null || device !in devices) {
-        Text("Add a battery and a motor, servo, stepper or fan. Connect a shaft load in Joints.")
+        Text("Add a battery and an LED module, motor, servo, stepper or fan. Connect a shaft load in Joints.")
         return
     }
     key(device.name, device.ratings) {
         val r=device.ratings
         val battery=device.shape=="Battery"
+        val led=device.shape=="LED"
+        if (led) Text("LED module with integrated current limiting. Choose a supply or use a single battery.")
         val fields=remember { mutableStateListOf(r.voltage.toString(),r.amps.toString(),r.capacityAh.toString(),
             r.stallNm.toString(),r.idleAmps.toString(),r.rpm.toString()) }
         var enabled by remember { mutableStateOf(r.enabled) }
@@ -41,15 +43,15 @@ internal fun PowerPanel(state: WorkshopState) {
                     TextButton(onClick={source=name}) { Text(name.ifEmpty { "Auto" },color=cyan) }
             }
         }
-        val labels=listOf("Rated voltage (V)",if(battery) "Current limit (A)" else "Stall current (A)",
+        val labels=listOf("Rated voltage (V)",if(battery) "Current limit (A)" else if (led) "Module current (A)" else "Stall current (A)",
             "Capacity (Ah)","Stall torque (Nm)","No-load current (A)","No-load speed (RPM)")
-        for (i in if (battery) listOf(0,1,2) else listOf(0,1,3,4,5)) {
+        for (i in if (battery) listOf(0,1,2) else if (led) listOf(0,1) else listOf(0,1,3,4,5)) {
             OutlinedTextField(fields[i],{ fields[i]=it },Modifier.fillMaxWidth(),singleLine=true,
                 label={Text(labels[i],color=cyan)},
                 colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White))
         }
         val values=fields.map { it.toFloatOrNull() ?: Float.NaN }
-        val valid=values.all { it in .000001f..1000000f } && (battery || values[4]<=values[1])
+        val valid=values.all { it in .000001f..1000000f } && (battery || led || values[4]<=values[1])
         if (!valid) Text("Enter positive values. Idle current must not exceed stall current.")
         Button(enabled=valid,onClick={
             state.updatePart { it.copy(ratings=Ratings(values[0],values[1],values[2],values[3],values[4],values[5],enabled,source,true)) }

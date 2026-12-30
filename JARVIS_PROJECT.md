@@ -281,3 +281,31 @@ The preview reuses stationary faces during simulation and runs contact checks an
 Workshop now recognises centre-of-mass goals near the top or bottom of a named part, plus requests for level flight. The balance target sits 15% of the part height in from the named end in local coordinates. Up to three passes compare virtual weight placements off the UI thread. They preserve the mesh and materials, respect the project maximum weight and commit improvements as one undoable edit. The optional ballastY field stores the virtual load’s local height fraction. Old projects retain their original centroids. Virtual mass is excluded from raw stock. The simulation allows up to five times structural mass in virtual weight for balance and 25% for flight, capped at 100 kg. These are numerical limits, not claims of physical feasibility.
 
 The flight objective is peak absolute pitch over 0.3 seconds from an 8 m/s level release along +X. This planar estimate assumes a rigid assembly, constant frontal box areas, unit drag coefficient, approximate box inertia and gravity. It omits lift, wind, spin at release, occlusion and ground contact. It cannot promise a horizontal trajectory or real-world stability. Verify speech, latency, the gold centre marker and undo on the tablet.
+
+### Workshop voice sessions and construction
+
+Opening Workshop by voice starts guided follow-ups while hands-free is enabled and the bench is visible and unlocked. Say “that's finished” or tap Finish to return to wake-word mode. The Command button and last-request line allow transcript correction. Running a correction issues a new command, so undo an unwanted edit first.
+
+Common builds such as “build a black steel cylinder with a red triangle on top” run directly. Local model proposals now allow up to ten supported actions. They are checked together before confirmation and reapplied only against the original project. Generated save, delete and shopping commands remain excluded. A failed conversation draft can reuse a complete multi-part user description before resorting to shape names. Physical tablet testing is still needed for recognition, model quality and follow-up timing.
+
+### Tablet updates and Workshop electronics (versionCode 61)
+
+Build 49 was signed using a temporary Actions debug key with no keystore artifact. Android requires the same signing identity to preserve installed data. Version 61 establishes a pinned certificate for subsequent APKs. Signing material lives outside Git on the original cloud computer. The owner should back up the private signing directory securely before replacing this workspace. For independent Actions builds the owner can configure JARVIS_UPDATE_STORE (base64 of updates.p12) and JARVIS_UPDATE_PASSWORD (the corresponding password) in repository Actions secrets. Without both secrets the workflow checks assembly only. Neither an application ID change nor automatic removal of old app data is performed.
+
+LED represents a current-limited module with example ratings. Power can select a battery and change ratings. Explicit supply connections draw a cable pair. A standalone Wire is a separate model part, so proximity alone does not energise anything. Crater retains the original exterior mesh, shading and hardware colours away from cuts. Cavity walls and volume remain approximate on the 32-cell grid. Check curved surfaces, switch state and the battery runtime on a tablet.
+
+### Version 62 model catalogue recovery
+
+Version 61 derived an upstream catalogue URL from JARVIS 1.0.26. The upstream 1_0_26.json returned 404, leaving fresh installs without a model list. Version 62 packages the working upstream 1_0_25 catalogue as jarvis_catalogue.json (trailing commas removed). The explicit test override stays first, followed by the packaged catalogue, pinned upstream URL and disk fallback. Review catalogue changes independently of app version bumps. The APK contains metadata only. Gemma and Kokoro still download through existing terms, memory, access and Wi-Fi checks. A user who cancelled setup can tap Download missing models. Keep version 61 installed and use Android Update.
+
+### Version 63 • Workshop studio
+
+The owner confirmed the v62 model downloads work. Preserve the catalogue, model paths and pinned signing certificate. Workshop now remembers the original target for follow-up edits across camera, zoom and selection changes. Only validated user commands can replay directly. Generated edits still need confirmation, and real design changes invalidate them. View controls and exact part additions use local commands.
+
+Studio adds a wide-screen assembly rail, searchable lazy thumbnail grid, view presets, wireframe and a temporary exploded inspection view. Tap a separated part to return to editing. Projection caching reuses unchanged parts between edits. The 32 extra catalogue items have composite geometry, nominal material and estimated fill. They are static models, without new electrical or mechanical simulation. The existing 32-part project limit remains. Check keyboard focus, voice timing, readability and frame rate on tablet.
+
+### Version 64 • Holographic display and voice inspection
+
+Home, chat and full-screen Workshop share the cyan ring renderer. The microphone history graph uses normalized recognition levels without a second recorder. Playback changes the animation, without measuring speaker amplitude. SystemStrip reports device-wide available RAM, charge, local time and Android version. The Workshop opens in wireframe with a Solid toggle. Full screen hides the editing panels and Controls brings them back. Separation interpolates only the displayed pose.
+
+“Bring up my robotic arm” prefers the named saved project, then an active arm, then the template. “Separate all the components”, “show me the elbow mechanism”, “replace that motor with a servo” and “reassemble everything and run a simulation” use local actions. A swap requires a separate Motor, Stepper or Servo. It keeps position, orientation, battery reference and link endpoints, resets sizing and ratings to defaults, rejects cuts and ballast and supports Undo. A template elbow is a joint shape, not a separate drive. This is a tablet display effect. No camera or AR permission is used. Verify gesture performance, text scaling and microphone timing on hardware.

@@ -188,6 +188,15 @@ internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
     }
     if (parts.isEmpty()) return error("Add a part first.")
     when (a.verb) {
+        "light","wire" -> {
+            val led=parts.getOrNull(i)?.takeIf { it.shape=="LED" } ?: return error("Name an LED first.")
+            val r=led.ratings
+            if (a.verb=="light") return copy(selected=i).change { it.copy(ratings=r.copy(enabled=v=="on")) } to
+                "LED switched $v. Run simulation to check power."
+            val battery=parts.getOrNull(locate(v))?.takeIf { it.shape=="Battery" } ?: return error("Add a battery first.")
+            val connected=copy(selected=i).change { it.copy(ratings=r.copy(source=battery.name)) }
+            return connected to "Connected ${led.name} to ${battery.name}. Run simulation to check power."
+        }
         "grip","lift","swing","drive" -> return joint(a)
         "orbit" -> return copy(yaw=yaw+v.toFloat()) to "Rotated the view $v degrees."
         "measure" -> return this to measurement()
