@@ -146,6 +146,7 @@ internal fun JarvisHandsFreeControls(
     guided: () -> Boolean = { false },
     endGuidance: () -> Unit = {},
     assistantBusy: () -> Boolean,
+    workshop: com.google.ai.edge.gallery.ui.workshop.WorkshopState? = null,
     stopResponse: () -> Unit,
     enableSpeech: () -> Unit,
     messages: () -> List<BubbleLine>,
@@ -575,10 +576,18 @@ internal fun JarvisHandsFreeControls(
         }
     }
 
-     if (enabled) {
-        Text("Recording: ${recognitionState.isDictating}")
-        Text("Live: ${recognitionState.transcript}")
-        Text("Last heard: $lastHeard")
+    val micActive=enabled && recognitionState.isDictating
+    val signal=if(micActive) recognitionState.audioLevel else 0f
+    val speaking=ttsController?.playbackState?.value == TtsPlaybackState.PLAYING
+    if (workshop?.visible==true) {
+        androidx.compose.runtime.SideEffect {
+            workshop.micActive=micActive
+            workshop.level=signal
+            workshop.speaking=speaking
+        }
+    } else {
+        com.google.ai.edge.gallery.ui.common.VoiceDeck(signal,speaking,
+            if(enabled) recognitionState.transcript else "",if(enabled) lastHeard else "")
     }
 
     return enabled

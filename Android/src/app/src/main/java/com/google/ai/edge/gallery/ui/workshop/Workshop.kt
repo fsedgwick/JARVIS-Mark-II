@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -47,7 +48,11 @@ internal class WorkshopState(
     var through by mutableStateOf(false)
     val drawing get() = tool=="Tools" && brush!="Cursor"
     var snapping by mutableStateOf(true)
-    var wireframe by mutableStateOf(false)
+    var micActive by mutableStateOf(false)
+    var speaking by mutableStateOf(false)
+    var level by mutableFloatStateOf(0f)
+    var focused by mutableStateOf(false)
+    var wireframe by mutableStateOf(true)
     var explode by mutableStateOf(false)
     var tool by mutableStateOf("Add")
     var transition by mutableStateOf<Transition?>(null)
@@ -196,6 +201,7 @@ internal class WorkshopState(
     }
 
     fun endSession() {
+        focused=false
         explode=false
         carvingJob?.cancel()
         cancelAdvice()
@@ -294,16 +300,29 @@ internal class WorkshopState(
             Regex("(?i) (?:to|into|in|on) (?:(?:my|this|the|our|the current) )?(?:project|design|model|workshop|workspace|workbench|scene)(?: please)?$"), ""
         ) else command
         val body=requestBody(cleaned)
+        if(unlocked() && !building && !saving && confirm==null) presentationCommand(body)?.let {
+            lastRequest=text.take(500)
+            act(it,voice=voice)
+            return true
+        }
         if (visible && unlocked() && confirm==null && !building && !saving) {
             val view=body.removePrefix("show ").removePrefix("the ").removeSuffix(" view")
             val status=when(view) {
                 "wireframe","wire frame" -> { wireframe=true; "Wireframe view." }
                 "solid" -> { wireframe=false; "Solid view." }
-                "explode","exploded","explode the model" -> {
+                "full screen","fullscreen","hide controls","hologram mode" -> {
+                    focused=true
+                    shopping=false
+                    libraryOpen=false
+                    if(view=="hologram mode") wireframe=true
+                    "Full screen."
+                }
+                "controls","exit full screen","exit fullscreen","restore controls" -> { focused=false; "Controls restored." }
+                "separate all the components","separate the parts","separate everything","explode","exploded","explode the model" -> {
                     explode=project.parts.size>1
                     if(explode) { running=false; "Exploded view." } else "Add at least two parts first."
                 }
-                "assemble","assembled","reassemble" -> { explode=false; "Assembled view." }
+                "assemble","assembled","reassemble","reassemble everything" -> { explode=false; "Assembled view." }
                 "arm controls","motion controls" -> { tool="Motion"; "Motion controls." }
                 "front","top","side","3d" -> {
                     setCamera(view)
@@ -444,6 +463,23 @@ internal class WorkshopState(
         if (action.verb!="reverse") running=false
         if (action.verb in listOf("close","new","open")) endSession()
         when (action.verb) {
+            "inspect" -> {
+                val index=p.locate(value)
+                if(index<0) return report("Which part should I highlight?",voice)
+                project=p.copy(selected=index)
+                val part=p.parts[index]
+                tool="Edit"
+                report("${part.name}, ${part.material}, ${dimensions(part.width,part.height,part.depth)}.",voice)
+            }
+            "swapDrive" -> {
+                val (next,note)=p.replaceDrive(action)
+                if(next!=p) {
+                    previous=p
+                    project=next
+                    tool="Motion"
+                }
+                report(note,voice)
+            }
             "optimise" -> {
                 val title = name
                 building = true
@@ -590,11 +626,18 @@ internal fun Workshop(state: WorkshopState) {
     Dialog(onDismissRequest = { act("close") }, properties = DialogProperties(
         usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
     )) {
-        Surface(color = ink, contentColor = Color.White, modifier = Modifier.fillMaxSize()) {
+        val entrance=remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(Unit) { entrance.animateTo(1f,androidx.compose.animation.core.tween(220)) }
+        Surface(color = ink, contentColor = Color.White, modifier = Modifier.fillMaxSize().graphicsLayer {
+            alpha=entrance.value
+            scaleX=.965f+.035f*entrance.value
+            scaleY=scaleX
+        }) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 // Keep the focused field mounted even when the soft keyboard reduces height.
                 val compact = state.searchFocused && WindowInsets.ime.getBottom(LocalDensity.current)>0
-                if (!compact) {
+                val full=state.focused && !state.shopping && !state.libraryOpen
+                if (!compact && !full) {
                     Row(Modifier.fillMaxWidth().deck().padding(horizontal=10.dp,vertical=4.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Column {
@@ -651,7 +694,9 @@ internal fun Workshop(state: WorkshopState) {
                     }
                 } else {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        if (maxWidth >= 720.dp) {
+                        if(full) {
+                            StudioCanvas(state,Modifier.fillMaxSize()) { Viewport(state,it) }
+                        } else if (maxWidth >= 720.dp) {
                             val wide=maxWidth>=1000.dp
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 if(wide) Assembly(state)
@@ -825,8 +870,13 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
         }
     }
     val inspect=state.explode && !state.running && state.project.parts.size>1
-    val p = if(inspect) remember(state.project) { state.project.exploded() }
-        else motion?.frame(progress.value) ?: state.project
+    val separation by androidx.compose.animation.core.animateFloatAsState(
+        if(inspect) 1f else 0f,androidx.compose.animation.core.tween(410),label="Separate components")
+    val separating=separation>0f && !state.running && state.project.parts.size>1
+    val p = if(separating) {
+        val spread=remember(state.project) { Transition(state.project,state.project.exploded(),WorkshopAction("expand")) }
+        spread.frame(separation)
+    } else motion?.frame(progress.value) ?: state.project
     var elapsed by remember { mutableFloatStateOf(0f) }
     val simulation = remember(p,state.running) { if(state.running) p.simulation() else null }
     val preview = simulation?.scene ?: p
@@ -872,7 +922,8 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
     var overBin by remember { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xff103956),ink))).border(1.dp,cyan.copy(alpha=.34f),RoundedCornerShape(14.dp))) {
         Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Drag corners to resize, circle to rotate, part to move, space to orbit, pinch to zoom." }
-            .pointerInput(state,inspect,p.zoom.takeIf { inspect }) {
+            .pointerInput(state,inspect,separating,p.zoom.takeIf { inspect }) {
+                if(separating && !inspect) return@pointerInput
                 if(inspect) {
                     detectTapGestures { at ->
                         val scale=minOf(size.width,size.height)*p.zoom/5f
@@ -987,6 +1038,15 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             }) {
             val scale = size.minDimension * p.zoom / 5
             val grid = 28.dp.toPx()
+            if(state.wireframe) {
+                val r=size.minDimension*.34f
+                val origin=center+Offset(0f,size.height*.34f)
+                for(f in listOf(1f,.95f,.73f)) {
+                    val span=Offset(r*f,r*.16f*f)
+                    drawOval(cyan.copy(.24f),origin-span,androidx.compose.ui.geometry.Size(span.x*2,span.y*2),
+                        style=Stroke(1.dp.toPx()))
+                }
+            }
             val line = cyan.copy(alpha = .08f)
             for (i in 0..(size.width/grid).toInt()) {
                 val x = center.x % grid + grid*i
@@ -1034,7 +1094,8 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                     face.tint==part.colour) 1f else face.shade
                 val selected = face.index == p.selected
                 if(wireframe) {
-                    drawPath(path,cyan.copy(alpha=.045f))
+                    drawPath(path,cyan.copy(alpha=.05f))
+                    if(selected) drawPath(path,cyan.copy(.12f),style=Stroke(3.dp.toPx()))
                     drawPath(path,if(selected) Color(0xffffbc68) else cyan.copy(alpha=.56f),
                         style=Stroke(if(selected) 1.25.dp.toPx() else .65.dp.toPx()))
                     return@forEach
@@ -1042,6 +1103,12 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 drawPath(path, Color(rgb.red*shade, rgb.green*shade, rgb.blue*shade))
                 if (part.carving==null) drawPath(path, if (selected) cyan.copy(alpha = if (part.shape == "Cube") .9f else .24f)
                     else rgb.copy(alpha = .34f), style = Stroke(if (selected) 1.4f else 1f))
+            }
+            if(!state.running && p.current!=null && !dragging) {
+                val pt=center+BenchView(p.yaw,p.pitch).center(requireNotNull(p.current))*scale
+                val corner=Offset(minOf(size.width*.32f,135.dp.toPx()),54.dp.toPx())
+                drawLine(cyan.copy(.6f),corner,pt,1.dp.toPx())
+                drawCircle(cyan,3.dp.toPx(),pt)
             }
             if (trace.isNotEmpty()) {
                 val width=(state.diameter/MM*scale).coerceAtLeast(2.dp.toPx())
@@ -1078,13 +1145,13 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             Text("${part.name}  •  ${part.material}  •  ~${part.grams.fmt()} g\n${dimensions(part.width,part.height,part.depth)}",
                 Modifier.align(Alignment.TopStart).padding(end=70.dp).background(ink.copy(alpha=.85f)).padding(6.dp),
                 fontSize=12.sp, color=cyan)
-            if(!inspect) Box(Modifier.align(Alignment.TopEnd).size(68.dp).background(
+            if(!inspect && !state.running) Box(Modifier.align(Alignment.TopEnd).size(68.dp).background(
                 if (overBin) Color(0xffdf3245) else Color(0xff461e30),RoundedCornerShape(12.dp))
                 .semantics { contentDescription="Drag part here to delete" },contentAlignment=Alignment.Center) {
                 Text(if (overBin) "Drop" else "🗑 Bin", color=Color.White)
             }
         }
-        if (!inspect && !state.drawing && !state.running && !dragging && p.current!=null) {
+        if (!separating && !inspect && !state.drawing && !state.running && !dragging && p.current!=null) {
             Canvas(Modifier.fillMaxSize()) {
                 val handles=faces.handles(p.selected,center,size.minDimension*p.zoom/5,density) ?: return@Canvas
                 val corners=handles.corners

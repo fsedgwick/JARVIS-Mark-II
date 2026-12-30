@@ -722,6 +722,7 @@ fun ChatPanel(
             ttsController = ttsController,
             enableSpeech = { modelManagerViewModel.setAutoPlayTts(true) },
             stopResponse = { if (viewModel.uiState.value.inProgress) onStopButtonClicked() },
+            workshop = workshop,
             guided = { workshop?.listening()==true },
             endGuidance = { workshop?.endSession() },
             assistantBusy = {

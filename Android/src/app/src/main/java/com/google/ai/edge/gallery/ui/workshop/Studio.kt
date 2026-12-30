@@ -92,6 +92,9 @@ internal fun PartTile(shape:String, modifier:Modifier, add:()->Unit) {
 internal fun StudioCanvas(state:WorkshopState, modifier:Modifier, viewport:@Composable (Modifier)->Unit) {
     Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+            StudioKey(if(state.focused) "Controls" else "Full screen",state.focused) {
+                state.focused=!state.focused
+            }
             StudioKey(if(state.wireframe) "Solid" else "Wireframe",state.wireframe) { state.wireframe=!state.wireframe }
             if(state.project.parts.size>1 && !state.running) {
                 StudioKey(if(state.explode) "Assemble" else "Explode",state.explode) { state.explode=!state.explode }
@@ -103,5 +106,20 @@ internal fun StudioCanvas(state:WorkshopState, modifier:Modifier, viewport:@Comp
             }
         }
         viewport(Modifier.weight(1f).fillMaxWidth())
+        if(state.focused) {
+            Row(Modifier.fillMaxWidth().deck().padding(6.dp),verticalAlignment=Alignment.CenterVertically) {
+                com.google.ai.edge.gallery.ui.common.Reactor(Modifier.size(68.dp),state.level,state.speaking)
+                val status=when {
+                    state.speaking -> "SPEAKING"
+                    state.thinking || state.building -> "PROCESSING"
+                    state.micActive -> "LISTENING"
+                    else -> "WORKSHOP"
+                }
+                Text("$status   /   "+state.message,Modifier.weight(1f).padding(horizontal=8.dp),color=accent,maxLines=2,fontSize=13.sp)
+                StudioKey(if(state.running) "Stop" else "Simulate",state.running) {
+                    state.act(WorkshopAction(if(state.running) "stop" else "start",amount=-1f))
+                }
+            }
+        }
     }
 }
