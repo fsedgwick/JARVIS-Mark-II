@@ -31,7 +31,7 @@ internal val catalogue = linkedMapOf(
     "Ring" to "washer hollow cylinder", "Cone" to "point nose",
     "Pyramid" to "roof", "Sphere" to "ball round",
     "Tower" to "building", "Rocket" to "spacecraft", "Bridge" to "structure", "Table" to "desk"
-)
+) + extras.mapValues { it.value.keywords }
 
 internal fun searchParts(query: String): List<String> {
     val terms = query.lowercase().trim().split(Regex("\\s+"))

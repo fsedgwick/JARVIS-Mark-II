@@ -25,12 +25,17 @@ internal data class Handles(val center: Offset, val corners: List<Offset>, val r
 
 // Share the actual projected mesh bounds between drawing and hit testing.
 internal fun List<Face>.handles(index: Int, origin: Offset, scale: Float, dp: Float): Handles? {
-    val vertices=filter { it.index==index }.flatMap { it.vertices }
-    if (vertices.isEmpty()) return null
-    val left=vertices.minOf { it.x }*scale
-    val right=vertices.maxOf { it.x }*scale
-    val top=vertices.minOf { it.y }*scale
-    val bottom=vertices.maxOf { it.y }*scale
+    var left=Float.POSITIVE_INFINITY
+    var top=Float.POSITIVE_INFINITY
+    var right=Float.NEGATIVE_INFINITY
+    var bottom=Float.NEGATIVE_INFINITY
+    for (face in this) if(face.index==index) for(v in face.vertices) {
+        left=minOf(left,v.x*scale)
+        right=maxOf(right,v.x*scale)
+        top=minOf(top,v.y*scale)
+        bottom=maxOf(bottom,v.y*scale)
+    }
+    if(!left.isFinite()) return null
     val center=origin+Offset((left+right)/2,(top+bottom)/2)
     val x=maxOf(32*dp,(right-left)/2+9*dp)
     val y=maxOf(32*dp,(bottom-top)/2+9*dp)

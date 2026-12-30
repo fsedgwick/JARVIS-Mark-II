@@ -13,6 +13,66 @@ class AdjustmentTest {
         project=Project().add("Cylinder")
     }
 
+    @Test fun armInspectionUsesLocalCommandsAndPreservesAssembly() = runBlocking {
+        val state=bench(this)
+        state.answer={ error("No model needed") }
+        state.command("Add a robotic arm",true)
+        val original=state.project
+        state.command("Show exploded view",true)
+        assertTrue(state.explode)
+        assertNotEquals(original.parts,original.exploded().parts)
+        assertEquals(original,state.project)
+        state.command("Show wireframe",true)
+        assertTrue(state.wireframe)
+        state.command("Show arm controls",true)
+        assertEquals("Motion",state.tool)
+        state.command("Reassemble",true)
+        assertFalse(state.explode)
+        state.command("Show top view",true)
+        assertEquals(90f,state.project.pitch)
+        assertTrue(original.sameDesign(state.project))
+    }
+
+    @Test fun changedPartsBlockFollowThrough() = runBlocking {
+        val state=bench(this)
+        state.answer={ "Use paint." }
+        state.command("How do I make it red?")
+        val changed=state.project.add("Sphere")
+        state.project=changed
+        yield()
+        state.command("You do it")
+        assertEquals(changed,state.project)
+        assertNull(state.confirm)
+    }
+
+    @Test fun followThroughKeepsOriginalTarget() = runBlocking {
+        val state=bench(this)
+        state.project=state.project.add("Cube").copy(selected=0)
+        state.answer={ "Choose the red paint." }
+        state.command("How do I make it red?",true)
+        state.project=state.project.copy(yaw=52f,selected=1)
+        yield()
+        assertEquals("Choose the red paint.",state.message)
+        state.command("Can you do it yourself?",true)
+        assertEquals("red",state.project.parts.first().colour)
+        assertNotEquals("red",state.project.parts.last().colour)
+        assertEquals(52f,state.project.yaw)
+    }
+
+    @Test fun approvalSurvivesNavigation() = runBlocking {
+        val state=bench(this)
+        state.project=state.project.add("Cube").copy(selected=0)
+        state.answer={ "make it red" }
+        state.command("Rework the finish",true)
+        state.project=state.project.copy(zoom=2f,selected=1)
+        yield()
+        assertEquals("proposal",state.confirm?.verb)
+        state.project=state.project.copy(pitch=15f)
+        state.command("You do it yourself",true)
+        assertEquals("red",state.project.parts.first().colour)
+        assertEquals(2f,state.project.zoom)
+    }
+
     @Test fun ordinaryRequestsEditImmediatelyAndUndo() = runBlocking {
         val state=bench(this)
         state.answer={ error("Expected a direct edit") }

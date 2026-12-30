@@ -297,3 +297,9 @@ LED represents a current-limited module with example ratings. Power can select a
 ### Version 62 model catalogue recovery
 
 Version 61 derived an upstream catalogue URL from JARVIS 1.0.26. The upstream 1_0_26.json returned 404, leaving fresh installs without a model list. Version 62 packages the working upstream 1_0_25 catalogue as jarvis_catalogue.json (trailing commas removed). The explicit test override stays first, followed by the packaged catalogue, pinned upstream URL and disk fallback. Review catalogue changes independently of app version bumps. The APK contains metadata only. Gemma and Kokoro still download through existing terms, memory, access and Wi-Fi checks. A user who cancelled setup can tap Download missing models. Keep version 61 installed and use Android Update.
+
+### Version 63 • Workshop studio
+
+The owner confirmed the v62 model downloads work. Preserve the catalogue, model paths and pinned signing certificate. Workshop now remembers the original target for follow-up edits across camera, zoom and selection changes. Only validated user commands can replay directly. Generated edits still need confirmation, and real design changes invalidate them. View controls and exact part additions use local commands.
+
+Studio adds a wide-screen assembly rail, searchable lazy thumbnail grid, view presets, wireframe and a temporary exploded inspection view. Tap a separated part to return to editing. Projection caching reuses unchanged parts between edits. The 32 extra catalogue items have composite geometry, nominal material and estimated fill. They are static models, without new electrical or mechanical simulation. The existing 32-part project limit remains. Check keyboard focus, voice timing, readability and frame rate on tablet.

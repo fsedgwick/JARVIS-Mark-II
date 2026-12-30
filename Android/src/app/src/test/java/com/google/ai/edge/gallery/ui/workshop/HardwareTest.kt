@@ -9,6 +9,23 @@ import org.junit.rules.TemporaryFolder
 class HardwareTest {
     @get:Rule val folder=TemporaryFolder()
 
+    @Test fun cachedEditsMatchFreshProjection() {
+        val cache=EditFaces()
+        val p=Project().add("Camera").add("Controller").add("Frame")
+        val first=cache.render(p)
+        assertSame(first,cache.render(p.copy(zoom=2f,selected=0)))
+        for (next in listOf(p.change { it.copy(x=3f) },p.remove(),p.copy(yaw=75f))) {
+            assertEquals(next.faces(),cache.render(next))
+        }
+    }
+
+    @Test fun naturalPartNames() {
+        for ((phrase,shape) in extraNames) {
+            assertEquals(phrase,shape,workshopCommand("add a $phrase",true)?.value)
+            assertTrue(phrase,shape in searchParts(phrase))
+        }
+    }
+
     @Test fun eachComponentHasOneSelectableMesh() {
         for (shape in hardwareSizes.keys) {
             val scene=Project().add(shape)

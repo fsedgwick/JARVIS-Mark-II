@@ -27,7 +27,7 @@ internal val hardwareSizes = mapOf(
     "Flange" to Housing(1f,.44f,1f,.29),
     "Battery" to Housing(1.2f,.8f,.7f,.86),
     "Spool" to Housing(1f,1.1f,1f,.31)
-)
+) + extras.mapValues { it.value.housing }
 
 internal fun hardware(shape: String): List<Part> {
     val h=hardwareSizes[shape] ?: return listOf(Part(shape,shape))
@@ -37,7 +37,7 @@ internal fun hardware(shape: String): List<Part> {
         colour="red",material="Copper"))
     val metal=shape in listOf("Bolt","Axle","Bearing","Nut","Flywheel","Sprocket","Flange")
     return listOf(Part(shape,shape,width=h.width,height=h.height,depth=h.depth,
-        material=if (metal) "Steel" else "PLA",colour=if (metal) "silver" else "cyan"))
+        material=extras[shape]?.material ?: if (metal) "Steel" else "PLA",colour=if (metal) "silver" else "cyan"))
 }
 
 internal fun Part.outputAngle(phase: Float): Float = output + when(shape) {
@@ -61,6 +61,7 @@ internal fun Part.mesh(phase: Float?): List<Part> = buildList {
         repeat(n) { piece("Cube",w,h,d,y,c,x=r,turn=spin+360f*it/n) }
     }
     when(shape) {
+        in extras -> extras.getValue(shape).draw(Detail(colour,this))
         "LED" -> {
             val lens=if (output>0f) colour else "grey"
             piece("Sphere",.94f,.48f,.94f,.25f,lens)

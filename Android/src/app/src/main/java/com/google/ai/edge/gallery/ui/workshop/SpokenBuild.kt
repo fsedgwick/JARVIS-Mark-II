@@ -83,3 +83,14 @@ internal fun describedAssembly(history: List<String>): Project? {
     }
     return null
 }
+
+// Match exact part names without compiling the full grammar for common add requests.
+private val namedParts by lazy {
+    shapes.associateBy { it.lowercase() } + extraNames +
+        mapOf("robotic arm" to "Arm","robot arm" to "Arm","servo motor" to "Servo","stepper motor" to "Stepper")
+}
+private val simpleAdd=Regex("""^add (?:a |an |another |one )?(.+)$""")
+internal fun quickAddition(body:String):WorkshopAction? {
+    val name=simpleAdd.matchEntire(body)?.groupValues?.get(1) ?: return null
+    return namedParts[name]?.let { WorkshopAction("add",it) }
+}

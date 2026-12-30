@@ -158,7 +158,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
             "eva foam" -> "Foam"
             else -> ""
         }
-    val objects = shapes.joinToString("|") + "|l e d|led light|light|lamp|cable|servo motor|electric motor|dc motor|stepper motor|gripper|robotic arm|robot arm|triangular prism|box|ball|washer"
+    val objects = (shapes + extraNames.keys).joinToString("|") + "|l e d|led light|light|lamp|cable|servo motor|electric motor|dc motor|stepper motor|gripper|robotic arm|robot arm|triangular prism|box|ball|washer"
     fun shape(word: String) = when(word.lowercase()) {
         "led","l e d","led light","light","lamp" -> "LED"
         "cable" -> "Wire"
@@ -171,7 +171,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
         "ball" -> "Sphere"
         "triangular prism" -> "Triangle"
         "washer" -> "Ring"
-        else -> word.lowercase().replaceFirstChar(Char::uppercase)
+        else -> extraNames[word.lowercase()] ?: word.lowercase().replaceFirstChar(Char::uppercase)
     }
     val relation = "(?:on |to |at )?(?:the )?(top|bottom|above|below|under|left|right)(?: of)? (?:the )?(.+)"
     fun axis(word: String) = when(word.lowercase()) {

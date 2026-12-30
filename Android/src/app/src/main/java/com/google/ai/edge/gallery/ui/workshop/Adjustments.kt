@@ -1,7 +1,7 @@
 package com.google.ai.edge.gallery.ui.workshop
 
 private val editStart = Regex("""^(?:adjust|alter|attach|add|align|apply|build|bring|centre|center|change|color|colour|connect|create|cut|decrease|design|double|enlarge|extend|fix|flip|give|grow|halve|increase|insert|lift|lower|make|modify|move|paint|place|put|raise|reduce|reposition|resize|rotate|scale|set|shift|shorten|shrink|slide|stretch|swap|switch|tilt|turn|twist|update|widen|do it|do that|go ahead|yes do it|use|i want|i need|i'd like|let's)\b""")
-private val polite = Regex("""^(?:(?:hey )?jarvis[, ]+|(?:now|okay|ok|and|please|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|let's|just|actually|go ahead and)[, ]+)+""")
+private val polite = Regex("""^(?:(?:hey )?jarvis[, ]+|(?:now|okay|ok|and|please|are you able to|would you be able to|i was wondering if you could|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|let's|just|actually|go ahead and)[, ]+)+""")
 internal fun requestBody(text: String) = text.lowercase().replace('’','\'').trim(' ','.','!','?',',',':')
     .replace(Regex("""\s+""")," ").replaceFirst(polite,"")
     .replace(Regex("""(?:[, ]+(?:please|for me|right now))+$"""),"")
@@ -75,7 +75,7 @@ internal fun adjustment(body: String): WorkshopAction? {
     return null
 }
 
-private val allowed = setOf("add","size","increment","delta","place","move","colour","material","turn","scale","rotate","link","grip","lift","swing","drive")
+private val allowed = setOf("add","relative","size","increment","delta","place","move","colour","material","turn","scale","rotate","link","grip","lift","swing","drive")
 internal fun Project.editPrompt(request:String,previous:String) = """
     Translate the user's requested change to one to ten Workshop commands, one per line. No commentary. If uncertain return UNKNOWN.
     Build unfamiliar objects from available shapes. Start with the main part and position the others relative to it. Use exact part names or it for the last addition. Keep all measurements and directions. Never guess a missing target.
@@ -104,3 +104,10 @@ internal fun Project.proposedEdit(line:String): WorkshopAction? {
     if (next.parts==parts && next.links==links) return null
     return step
 }
+
+internal fun Project.sameDesign(other: Project) =
+    parts==other.parts && links==other.links &&
+        minimumGrams==other.minimumGrams && maximumGrams==other.maximumGrams
+
+internal val followThrough = Regex("""^(?:(?:yes|no)[, ]+)?(?:you )?(?:do (?:it|that|this)|make (?:that change|those changes|the changes)|apply (?:it|that)|go ahead)(?: yourself)?$""")
+internal val instructionPrefix = Regex("""^(?:how (?:can|do|would|should) i|tell me how to|explain how to) """)

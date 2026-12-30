@@ -146,3 +146,46 @@ internal fun Project.stationaryFaces(): Map<Int,List<Face>> {
     if (fixed.isEmpty()) return emptyMap()
     return faces().filter { it.index in fixed }.groupBy { it.index }
 }
+
+// Keep only the last frame. Selection and zoom are applied after projection.
+internal class EditFaces {
+    private var previous: Project? = null
+    private var groups = emptyMap<Int,List<Face>>()
+    private var result = emptyList<Face>()
+
+    fun render(scene:Project): List<Face> {
+        val old=previous
+        val reuse=if(old!=null && old.pitch==scene.pitch && old.yaw==scene.yaw) {
+            if(old.parts==scene.parts) return result
+            groups.filterKeys { old.parts[it]==scene.parts.getOrNull(it) }
+        } else emptyMap()
+        result=scene.faces(cached=reuse)
+        groups=result.groupBy { it.index }
+        previous=scene
+        return result
+    }
+}
+
+// Inspection coordinates never go into the project, undo history or simulation.
+internal fun Project.exploded(): Project {
+    if(parts.size<2) return this
+    val centre=parts.map { Vertex(it.x,it.y,it.z) }
+    val ax=centre.map { it.x }.average().toFloat()
+    val ay=centre.map { it.y }.average().toFloat()
+    val az=centre.map { it.z }.average().toFloat()
+    return copy(parts=parts.mapIndexed { i,it ->
+        val angle=i*2.39996f
+        val spread=if(centre.count { v -> v==centre[i] }>1) maxOf(it.width,it.depth) else 0f
+        it.copy(x=(it.x-ax)*1.7f+spread*cos(angle),y=(it.y-ay)*1.7f,z=(it.z-az)*1.7f+spread*sin(angle))
+    },zoom=2f).fitAdditions()
+}
+
+internal fun Project.cameraView(label:String): Project {
+    val (yaw,pitch)=when(label) {
+        "front" -> 0f to 0f
+        "top" -> 0f to 90f
+        "side" -> 90f to 0f
+        else -> -30f to 22f
+    }
+    return copy(yaw=yaw,pitch=pitch,zoom=1f).fitAdditions()
+}
