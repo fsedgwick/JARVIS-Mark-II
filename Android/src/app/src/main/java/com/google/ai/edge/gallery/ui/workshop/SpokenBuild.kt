@@ -76,6 +76,8 @@ internal fun describedAssembly(history: List<String>): Project? {
     for (line in history.asReversed()) {
         if (!line.startsWith("User: ")) continue
         val body=requestBody(line.removePrefix("User: "))
+        val assembly=assemblyRequest(body) ?: assemblyRequest("build $body")
+        if(assembly!=null) return Project().generate(assembly)
         val action=spokenBuild(body,true) ?: continue
         if (action.verb!="sequence") continue
         val scene=Project().edit(action).first

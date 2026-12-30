@@ -169,15 +169,21 @@ internal class EditFaces {
 // Inspection coordinates never go into the project, undo history or simulation.
 internal fun Project.exploded(): Project {
     if(parts.size<2) return this
-    val centre=parts.map { Vertex(it.x,it.y,it.z) }
-    val ax=centre.map { it.x }.average().toFloat()
-    val ay=centre.map { it.y }.average().toFloat()
-    val az=centre.map { it.z }.average().toFloat()
-    return copy(parts=parts.mapIndexed { i,it ->
-        val angle=i*2.39996f
-        val spread=if(centre.count { v -> v==centre[i] }>1) maxOf(it.width,it.depth) else 0f
-        it.copy(x=(it.x-ax)*1.7f+spread*cos(angle),y=(it.y-ay)*1.7f,z=(it.z-az)*1.7f+spread*sin(angle))
-    },zoom=2f).fitAdditions()
+    // Lay out the components in camera space so even coaxial parts separate.
+    val columns=ceil(sqrt(parts.size.toFloat())).toInt()
+    val rows=(parts.size+columns-1)/columns
+    val cell=parts.maxOf { sqrt(it.width*it.width+it.height*it.height+it.depth*it.depth) }*1.14f
+    val a=yaw*PI.toFloat()/180
+    val b=pitch*PI.toFloat()/180
+    val ordered=parts.mapIndexed { i,p -> i to BenchView(yaw,pitch).center(p) }
+        .sortedBy { it.second.y }.chunked(columns).flatMap { row -> row.sortedBy { it.second.x } }
+    val positions=ordered.mapIndexed { i,item -> item.first to i }.toMap()
+    return copy(parts=parts.mapIndexed { i,part ->
+        val slot=positions.getValue(i)
+        val dx=(slot%columns-(columns-1)/2f)*cell
+        val dy=(slot/columns-(rows-1)/2f)*cell
+        part.copy(x=dx*cos(a)-dy*sin(b)*sin(a),y=-dy*cos(b),z=dx*sin(a)+dy*sin(b)*cos(a))
+    },zoom=4.6f/(columns*cell))
 }
 
 internal fun Project.cameraView(label:String): Project {
