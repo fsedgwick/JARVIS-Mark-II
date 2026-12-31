@@ -58,7 +58,7 @@ internal fun Project.adjust(a: WorkshopAction, index: Int): Pair<Project,String>
     val i = if (a.verb=="bias" && a.target in listOf("tip","front","point") && index<0)
         parts.indices.singleOrNull { parts[it].shape in listOf("Triangle","Cone","Pyramid") } ?: -1
     else index
-    val p = parts.getOrNull(i) ?: return this to "Please name a specific part."
+    val p = parts.getOrNull(i) ?: return this to partHint(a.target)
     val rest = links.filterNot { it.child==p.name }
     when (a.verb) {
         "unlink" -> return copy(links=rest) to "Detached ${p.name}."

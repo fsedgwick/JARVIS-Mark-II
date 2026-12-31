@@ -172,7 +172,13 @@ internal class WorkshopState(
         advice=scope.launch {
             val response=try {
                 val prompt=if(editing) scene.editPrompt(question,context) else scene.questionPrompt(title,question,context)
-                withTimeoutOrNull(45000L) { answer(prompt) }.orEmpty().trim()
+                withTimeoutOrNull(45000L) {
+                    val first=answer(prompt).trim()
+                    if(editing && isBuildRequest(question) && modelRefusal(first)) {
+                        // Retry as a standalone design. Only the validated proposal can be applied.
+                        plan(listOf("User: $question")).trim()
+                    } else first
+                }.orEmpty()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ""
@@ -187,7 +193,8 @@ internal class WorkshopState(
             if (editing) {
                 if (saving || building || confirm!=null) return@launch
                 if (scene.proposedEdit(response)==null) {
-                    report("Nothing changed. Which part and what adjustment? Try ‘make the cylinder 5 millimetres wider’.",voice)
+                    if(isBuildRequest(question)) report("Nothing changed. I couldn't get a complete build plan. What should the main part be?",voice)
+                    else report("Nothing changed. Which part and what adjustment? Try ‘make the cylinder 5 millimetres wider’.",voice)
                     return@launch
                 }
                 proposedScene=scene
@@ -196,6 +203,7 @@ internal class WorkshopState(
                 report("Apply this edit? $response. Say confirm or cancel.",voice)
                 return@launch
             }
+            if(modelRefusal(response) && Regex("""(?i)\b(?:workshop|workspace|generate|build|create|modify|edit|design|model|physical|access)\b""").containsMatchIn(response)) return@launch report(workshopHelp,voice)
             exchange=question.take(200)+" "+response.take(400)
             report(response.ifBlank { "I couldn't review this design. Please try again or name a part to edit." },voice)
         }
@@ -299,7 +307,14 @@ internal class WorkshopState(
     }
 
     fun command(text: String, voice: Boolean = false): Boolean {
-        val command = if (visible && savedName.isNotEmpty()) {
+        val routed=workshopRequest(text,visible)
+        if(routed=="workshop help" && unlocked() && confirm==null && !building && !saving) {
+            visible=true
+            if(voice) guided=true
+            report(workshopHelp,voice)
+            return true
+        }
+        val command = routed ?: if (visible && savedName.isNotEmpty()) {
             text.replace(Regex("(?i) (?:to|in|on) (?:the )?project " + Regex.escape(savedName) + "[.!?]*$"),"")
         } else text
         val cleaned = if (visible) command.trim().trimEnd('.', '!', '?', ',').replace(
@@ -386,8 +401,9 @@ internal class WorkshopState(
             act(it,voice=voice)
             return true
         }
-        val spoken = spokenBuild(requestBody(command),visible)
-        val build=openingBuild(requestBody(command))
+        val explicitBench = !visible && routed!=null
+        val spoken = spokenBuild(requestBody(command),visible || explicitBench)
+        val build=openingBuild(requestBody(command)) ?: routed?.takeIf { explicitBench && spoken==null }
         val editing=build!=null || (visible && editIntent(body))
         val compound=body.replace(Regex("""[,]? and (?=(?:make|move|rotate|paint|add|change|set|adjust|increase|reduce|decrease|resize|connect) )""")," then ")
         val adviceOnly=visible && Regex("""^(?:how (?:can|do|would|should) i|should i|tell me how|explain|don't|do not|what if|what would)\b""").containsMatchIn(body)
@@ -431,7 +447,7 @@ internal class WorkshopState(
                 else -> {
                     val question=Regex("""^(?:how|what|why|where|when|who|which|is|are|does|did|should|would|could|can|tell|describe|show|recommend|suggest|help|give me advice)\b""").containsMatchIn(body)
                     val blocked=Regex("""\b(?:never|not|don't|explain|instructions|tutorial)\b""").containsMatchIn(body)
-                    ask(text,voice,!adviceOnly && !blocked && (editing || !question))
+                    ask(routed ?: text,voice,!adviceOnly && !blocked && (editing || !question))
                 }
             }
             return true

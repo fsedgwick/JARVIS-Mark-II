@@ -77,7 +77,7 @@ internal fun adjustment(body: String): WorkshopAction? {
 
 private val allowed = setOf("add","relative","size","increment","delta","place","move","colour","material","turn","scale","rotate","link","grip","lift","swing","drive")
 internal fun Project.editPrompt(request:String,previous:String) = """
-    Translate the user's requested change to one to 32 Workshop commands, one per line. No commentary. If uncertain return UNKNOWN.
+    You are the command planner for an Android 3D editor. The app executes your output after validation. Never give manual instructions or discuss physical access. Translate the user's requested change to one to 32 Workshop commands, one per line. No commentary. If uncertain return UNKNOWN.
     Build unfamiliar objects from available shapes. Start with the main part and position the others relative to it. Use exact part names or it for the last addition. Keep all measurements and directions. Never guess a missing target.
     Selected: ${current?.name ?: "none"}. Parts in mm: ${parts.joinToString { it.name+" "+it.shape+" "+dimensions(it.width,it.height,it.depth) }}.
     Commands: add a SHAPE, move NAME left by 5 mm, make NAME 10 mm wide, make NAME thinner by 2 mm,

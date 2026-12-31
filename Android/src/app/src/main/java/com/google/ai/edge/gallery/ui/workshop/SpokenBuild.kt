@@ -96,3 +96,37 @@ internal fun quickAddition(body:String):WorkshopAction? {
     val name=simpleAdd.matchEntire(body)?.groupValues?.get(1) ?: return null
     return namedParts[name]?.let { WorkshopAction("add",it) }
 }
+
+private val location = """(?:in|inside|into|on|within) (?:of )?(?:(?:the|my|our|this|your) )?(?:3 ?d |virtual )?work ?(?:shop|space|bench)"""
+private val atStart = Regex("""^$location[, ]+""")
+private val atEnd = Regex("""[, ]+$location$""")
+private val assist = Regex("""^(?:(?:help (?:me|us)(?: to)?|can we|could we|i'd like to|i want to|i need to|would you mind|please|actually|just) )+""")
+private val buildVerb = Regex("""^(?:build|generate|create|make|construct|design|draw|model) """)
+private val editVerb = Regex("""^(?:add|put|move|rotate|resize|paint|change|connect|attach|adjust|place|insert|turn|build|generate|create|make|construct|design|draw|model) """)
+private val helpRequest = Regex("""^(?:help|help me|what can you do|what can you (?:make|build|generate|design)|(?:can you |are you able to )?(?:help me|(?:generate|build|make|design|create)(?: (?:things|stuff|models|objects|something|3d models))?)(?: and help me)?)$""")
+internal const val workshopHelp = "I can build and edit 3D models here. Say build a rover, add a red cylinder, or make it wider. What would you like to build?"
+
+internal fun workshopRequest(text:String, visible:Boolean):String? {
+    val raw=requestBody(text)
+    if(!visible && !atStart.containsMatchIn(raw) && !atEnd.containsMatchIn(raw)) return null
+    val local=requestBody(raw.replaceFirst(atStart,"").replaceFirst(atEnd,""))
+    if(raw!=local && draftRequest.matches(local)) return "build what we discussed in the workshop"
+    if(helpRequest.matches(local)) return "workshop help"
+    val action=local.replaceFirst(assist,"")
+        .replaceFirst(Regex("""^(?:generating|building|making|creating|designing) """),"build ")
+        .replaceFirst(Regex("""^(?:i'd like|i want|i need) (?:a|an) """),"build a ")
+    if(!editVerb.containsMatchIn(action)) return null
+    if(Regex("""\b(?:don't|never|not|do not|how to|explain)\b""").containsMatchIn(action)) return null
+    val normalized=action.replaceFirst(Regex("""^(build|generate|create|make|design|draw|construct) (?:me )?(?:(?:a|the) )?(?:3 ?d )?(?:model|design|version) of (?:an? |the )?"""),"build ")
+        .replaceFirst(Regex("""^(?:generate|create|build|make|design) (?:me )?(?:an? )?3 ?d """),"build ")
+        .replaceFirst(Regex("""^(?:generate|create|build|make|design) (?:me )?(?:an? )?(.+) for me$"""),"build $1")
+    if(normalized in setOf("build it","generate it","generate this model","generate that model","generate this","generate that") &&
+        (local.startsWith("generate") || raw!=local)) return "build what we discussed in the workshop"
+    return normalized.takeUnless { visible && raw==it }
+}
+
+internal fun isBuildRequest(text:String):Boolean {
+    val body=requestBody(text)
+    return buildVerb.containsMatchIn(body) && !Regex("""^make (?:it|this|that|the|my|these|those|all)\b""").containsMatchIn(body)
+}
+internal fun modelRefusal(text:String)=Regex("""(?i)\b(?:i (?:can(?:not|'t|’t)|am unable|don't have|do not have)|i'm unable|as an (?:ai|language model)|no access)\b""").containsMatchIn(text)

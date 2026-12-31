@@ -327,3 +327,9 @@ Draft and edit planners support these same local commands. Model-generated edits
 Workshop and conversation drafts can use one PART row per component with an earlier parent row, motion and mounting face. The planner inserts motors, servos, rails or hinges at individual joints and adds shared power for electrical loads. Simple combinations such as “Build a sliding shelf” and “Build a storage box with a hinged lid” run locally without inference. More unusual designs depend on model output. Malformed component plans fail as a unit. Expand, Undo and project storage use the existing scene format.
 
 One child per parent face, 32 parts including generated supports and power. Placement uses bounding boxes. This is a concept preview with illustrative controller and electronics, passive slide and hinge animations and no wiring, clearance or manufacturing validation. Only drives and LEDs participate in simulated battery draw. Verify speech, generated plans and tablet performance on device.
+
+### Version 68 • Workshop request routing
+
+Requests like “Help me generate a 3D model of a robotic arm inside the workshop” now use the same local builder as direct commands. Capability questions get local examples. How-to questions remain read-only. When the chat model refuses a new build, retry through the draft planner within the original timeout and validate its proposed commands before confirmation. The retry shares the same on-device model, so it can still fail. Test microphone transcription and real model output on the tablet.
+
+Part lookup now shares creation aliases and supports colour/material descriptions, spoken numbers and ordinals. Exact saved names retain priority. An ambiguous description returns candidate names instead of selecting an arbitrary match.
