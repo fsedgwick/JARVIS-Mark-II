@@ -159,20 +159,6 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
             else -> ""
         }
     val objects = (shapes + extraNames.keys).joinToString("|") + "|l e d|led light|light|lamp|cable|servo motor|electric motor|dc motor|stepper motor|gripper|robotic arm|robot arm|triangular prism|box|ball|washer"
-    fun shape(word: String) = when(word.lowercase()) {
-        "led","l e d","led light","light","lamp" -> "LED"
-        "cable" -> "Wire"
-        "robot arm","robotic arm" -> "Arm"
-        "electric motor","dc motor" -> "Motor"
-        "servo motor" -> "Servo"
-        "stepper motor" -> "Stepper"
-        "gripper" -> "Claw"
-        "box" -> "Cube"
-        "ball" -> "Sphere"
-        "triangular prism" -> "Triangle"
-        "washer" -> "Ring"
-        else -> extraNames[word.lowercase()] ?: word.lowercase().replaceFirstChar(Char::uppercase)
-    }
     val relation = "(?:on |to |at )?(?:the )?(top|bottom|above|below|under|left|right)(?: of)? (?:the )?(.+)"
     fun axis(word: String) = when(word.lowercase()) {
         "above" -> "top"
@@ -180,7 +166,7 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
         else -> word.lowercase()
     }
     groups("(?:create|make|add|insert|build|put|place|generate) (?:me )?(?:a |an |the |another |one )?(?:3d )?(?:model of (?:a |an )?)?(?:($materials) )?($objects)(?: $relation)?")?.let {
-        return WorkshopAction("add",shape(it[2]),it[4].ifBlank { "it" },axis(it[3]),material=material(it[1]))
+        return WorkshopAction("add",catalogueName(it[2]),it[4].ifBlank { "it" },axis(it[3]),material=material(it[1]))
     }
     if (!open) return null
     match("rotate (?:the )?(?:camera|view) (?:by )?(-?[0-9]{1,3})(?: degrees|°)?")?.let {
@@ -228,3 +214,18 @@ internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
         return WorkshopAction("measure")
     return null
 }
+
+internal fun catalogueName(word: String) = when(word.lowercase()) {
+        "led","l e d","led light","light","lamp" -> "LED"
+        "cable" -> "Wire"
+        "robot arm","robotic arm" -> "Arm"
+        "electric motor","dc motor" -> "Motor"
+        "servo motor" -> "Servo"
+        "stepper motor" -> "Stepper"
+        "gripper" -> "Claw"
+        "box" -> "Cube"
+        "ball" -> "Sphere"
+        "triangular prism" -> "Triangle"
+        "washer" -> "Ring"
+        else -> extraNames[word.lowercase()] ?: word.lowercase().replaceFirstChar(Char::uppercase)
+    }

@@ -112,9 +112,48 @@ internal fun Project.balance(): Pair<Project,String> {
 
 internal fun Project.locate(label: String): Int {
     if (label.lowercase() in listOf("it","its","this","this one","that","that one","this part","that part","object","part","item","selected item","selected part","selected object")) return selected
-    val found = parts.indices.filter { parts[it].name.equals(label,true) }
-    if (found.isNotEmpty()) return found.singleOrNull() ?: -1
-    return parts.indices.singleOrNull { parts[it].shape.equals(label,true) } ?: -1
+    return matchesFor(label).singleOrNull() ?: -1
+}
+
+private val partNumbers="one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ")
+private val ordinalNames="first second third fourth fifth sixth seventh eighth ninth tenth".split(" ")
+private val suffixNumber=Regex("""(.+?) (?:number |#)?([0-9]+|${partNumbers.joinToString("|")})""")
+
+private fun Project.matchesFor(label:String):List<Int> {
+    val text=label.lowercase().trim().replace(Regex("""[-\s]+""")," ").removePrefix("the ").removePrefix("my ")
+    fun named(name:String)=parts.indices.filter { parts[it].name.equals(name,true) }
+    named(text).takeIf { it.isNotEmpty() }?.let { return it }
+    val suffix=suffixNumber.matchEntire(text)
+    val ordinal=ordinalNames.indexOf(text.substringBefore(' '))
+    val number=suffix?.groupValues?.get(2)?.let { it.toIntOrNull() ?: (partNumbers.indexOf(it)+1) }
+    val base=when {
+        suffix!=null -> suffix.groupValues[1]
+        ordinal>=0 -> text.substringAfter(' ')
+        else -> text
+    }
+    val descriptors=base.split(" ").takeWhile { token -> token in colours || density.keys.any { it.equals(token,true) } }
+    val noun=base.split(" ").drop(descriptors.size).joinToString(" ")
+    val kind=catalogueName(when(noun) {
+        "silinder","cylender" -> "Cylinder"
+        "try angle" -> "Triangle"
+        "fore arm" -> "Forearm"
+        "battery pack" -> "Battery"
+        else -> noun
+    })
+    val candidates=parts.indices.filter { i ->
+        val p=parts[i]
+        (p.role().equals(kind,true) || p.shape.equals(kind,true)) &&
+            descriptors.all { it.equals(p.colour,true) || it.equals(p.material,true) }
+    }
+    if(ordinal>=0) return listOfNotNull(candidates.getOrNull(ordinal))
+    if(number!=null) return candidates.filter { (parts[it].name.substringAfterLast(' ').toIntOrNull() ?: 1)==number }
+    return candidates
+}
+
+internal fun Project.partHint(label:String):String {
+    val options=matchesFor(label).ifEmpty { parts.indices.toList() }.take(5).map { parts[it].name }
+    if(options.isEmpty()) return "Add a part first."
+    return "Which part did you mean by $label? Try ${options.joinToString()}."
 }
 
 internal fun Project.place(index: Int, direction: String): Project? {
@@ -136,7 +175,7 @@ internal fun Project.measurement(): String {
 
 internal fun Project.edit(a: WorkshopAction): Pair<Project,String> {
     fun error(text: String) = this to text
-    val unknown = "Please select the part or use its full name."
+    val unknown by lazy { partHint(if(a.verb in setOf("select","widen")) a.value else a.target) }
     if (a.verb in setOf("colour","material","scale","increment","size","delta","relative","turn")) {
         val plural=a.target.lowercase().removePrefix("all ").removePrefix("the ")
         val shape=shapes.firstOrNull { plural==it.lowercase()+"s" }

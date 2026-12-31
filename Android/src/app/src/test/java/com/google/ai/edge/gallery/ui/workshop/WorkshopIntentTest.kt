@@ -9,6 +9,22 @@ import org.junit.rules.TemporaryFolder
 
 class WorkshopIntentTest {
     @get:Rule val folder=TemporaryFolder()
+    @Test fun spokenPartNames()=runBlocking {
+        val state=WorkshopState(ProjectLibrary(folder.root.resolve("parts")),this){true}
+        state.visible=true
+        state.project=Project().add("Servo").add("Servo").add("LED").add("Cube").add("Panel")
+        state.command("Make the servo motor number two red",true)
+        assertEquals("red",state.project.parts[1].colour)
+        state.command("Move the red servo motor left by 5 mm",true)
+        assertEquals(1.05f,state.project.parts[1].x,.001f)
+        assertEquals(1,state.project.locate("second servo"))
+        assertEquals(2,state.project.locate("L E D"))
+        assertEquals(3,state.project.locate("box"))
+        assertEquals(4,state.project.locate("solar panel"))
+        assertEquals(-1,state.project.locate("servo motor number three"))
+        assertEquals(-1,state.project.locate("servo motor"))
+        assertTrue(state.project.partHint("servo motor").contains("Servo 2"))
+    }
     @Test fun spokenRequestsStayInEditor()=runBlocking {
         val state=WorkshopState(ProjectLibrary(folder.root.resolve("bench")),this){true}
         assertTrue(state.command("Can you help me generate a 3D model of a robotic arm inside the workshop?",true))

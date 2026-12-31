@@ -331,3 +331,5 @@ One child per parent face, 32 parts including generated supports and power. Plac
 ### Version 68 • Workshop request routing
 
 Requests like “Help me generate a 3D model of a robotic arm inside the workshop” now use the same local builder as direct commands. Capability questions get local examples. How-to questions remain read-only. When the chat model refuses a new build, retry through the draft planner within the original timeout and validate its proposed commands before confirmation. The retry shares the same on-device model, so it can still fail. Test microphone transcription and real model output on the tablet.
+
+Part lookup now shares creation aliases and supports colour/material descriptions, spoken numbers and ordinals. Exact saved names retain priority. An ambiguous description returns candidate names instead of selecting an arbitrary match.
