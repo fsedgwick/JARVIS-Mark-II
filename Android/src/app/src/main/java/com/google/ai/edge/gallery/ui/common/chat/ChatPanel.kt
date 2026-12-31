@@ -695,6 +695,8 @@ fun ChatPanel(
         }
 
         val asrDictationViewModel=rememberChatAsrDictationViewModel(context)
+        // The editor dialog must remain independent of the hidden chat layout.
+        workshop?.let { com.google.ai.edge.gallery.ui.workshop.Workshop(it) }
         // Keep the hands-free session, model, TTS and history mounted across app switches.
         val chatLayout=if(cover) Modifier.clearAndSetSemantics { }.layout { measurable,constraints ->
             val panel=measurable.measure(constraints)
@@ -713,7 +715,6 @@ fun ChatPanel(
                     }
                     com.google.ai.edge.gallery.ui.llmchat.MemoryPanel(viewModel) { ttsController?.stopMemorySpeech() }
                 }
-                workshop?.let { com.google.ai.edge.gallery.ui.workshop.Workshop(it) }
             }
             ChatTtsControlBanner(
                 ttsController = ttsController

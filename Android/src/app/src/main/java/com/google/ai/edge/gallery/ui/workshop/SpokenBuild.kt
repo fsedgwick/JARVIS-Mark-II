@@ -151,3 +151,18 @@ internal fun copyBuildRequest(body:String):Boolean {
     val request=body.replaceFirst(projectPrefix,"").replaceFirst(projectSuffix,"")
     return request!=body && Regex("""(?:build|make|create|copy|generate|design) (?:it|this|that|this model|this design)""").matches(request)
 }
+
+// Decide which app owns the request before attempting to recognise a particular model.
+internal fun workshopLaunch(text:String):String? {
+    val raw=requestBody(text)
+    val body=requestBody(raw.replaceFirst(atStart,"").replaceFirst(atEnd,""))
+        .replaceFirst(assist,"")
+        .replaceFirst(Regex("""^(?:go ahead and |i'd like you to |i want you to |try to )"""),"")
+        .replaceFirst(Regex("""^(build|design), +"""),"$1 ")
+    val action=body.replaceFirst(projectPrefix,"").replaceFirst(projectSuffix,"")
+    if(!Regex("""^(?:build|design)\b""").containsMatchIn(action)) return null
+    if(Regex("""\b(?:don't|never|do not|explain how|tutorial)\b""").containsMatchIn(action)) return null
+    if(action in listOf("build","design")) return "workshop help"
+    if(draftRequest.matches(action)) return "build what we discussed in the workshop"
+    return body
+}

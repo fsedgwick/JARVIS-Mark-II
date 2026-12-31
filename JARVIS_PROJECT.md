@@ -343,3 +343,7 @@ Standalone Workshop build commands now save a separate named project. Prefixes a
 “Close project Rover” checks the open name, confirms before discarding unsaved changes, clears the bench and returns to the JARVIS launcher. Saved projects remain on disk. “Do that yourself” can apply one concrete reversible recommendation to the original selection if the design hasn't changed. Try “How could we make this lighter?” followed by “Do that yourself” and Undo. Material substitutions are conceptual estimates only. Ambiguous advice may still need a proposed edit or clarification.
 
 “Design a miniature automatic garage door with a motor, a supporting frame and a sensor” builds a local vertical lift kit saved as Garage door. Its panel and handle travel 100 mm in preview, tied to the motor power factor. The sensor is illustrative, with no obstacle detection or real controller logic. This is a concept animation and does not validate physical lift capacity.
+
+### Version 70 • Launch Workshop before routing design requests
+
+Direct build and design commands from Home or Chatbot open the editor before model matching. This includes unfamiliar designs and references to recent discussion. The Workshop dialog is independent of the hidden chat layout. Ordinary how-to questions stay in chat. Locked devices require unlocking and repeating the request. Test with Workshop closed between requests, including an unfamiliar design, to check real speech transcription.

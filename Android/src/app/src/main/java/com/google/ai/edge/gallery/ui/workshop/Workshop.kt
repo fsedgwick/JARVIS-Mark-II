@@ -357,7 +357,20 @@ internal class WorkshopState(
                 return true
             }
         }
-        val routed=workshopRequest(text,visible)
+        val launch=if(!visible) workshopLaunch(text) else null
+        if(launch!=null) {
+            if(!unlocked()) {
+                if(voice) speak("Unlock your tablet to build in Workshop.")
+                return true
+            }
+            visible=true
+            if(voice) guided=true
+            if(saving || building || confirm!=null) {
+                report(if(confirm!=null) "Please confirm or cancel." else "Please wait for the current project to finish.",voice)
+                return true
+            }
+        }
+        val routed=workshopRequest(launch ?: text,visible) ?: launch
         if(routed=="workshop help" && unlocked() && confirm==null && !building && !saving) {
             visible=true
             if(voice) guided=true
