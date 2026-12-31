@@ -78,6 +78,7 @@ internal class WorkshopState(
         }
     }
 
+    var returnHome: () -> Unit = {}
     var speak: (String) -> Boolean = { false }
 
     var previous by mutableStateOf<Project?>(null)
@@ -160,10 +161,12 @@ internal class WorkshopState(
         thinking=false
     }
 
+    private var suggestion:WorkshopAction?=null
     private var proposedScene: Project? = null
     private var priorRequest: Pair<Project,String>? = null
     private fun ask(question: String, voice: Boolean, editing: Boolean=false, scene: Project=project, newTitle:String="") {
         if (priorRequest?.first?.sameDesign(scene)!=true) exchange=""
+        suggestion=null
         priorRequest=scene to question
         val title=name
         val context=exchange
@@ -205,6 +208,7 @@ internal class WorkshopState(
                 return@launch
             }
             if(modelRefusal(response) && Regex("""(?i)\b(?:workshop|workspace|generate|build|create|modify|edit|design|model|physical|access)\b""").containsMatchIn(response)) return@launch report(workshopHelp,voice)
+            suggestion=scene.adviceEdit(response)
             exchange=question.take(200)+" "+response.take(400)
             report(response.ifBlank { "I couldn't review this design. Please try again or name a part to edit." },voice)
         }
@@ -345,6 +349,14 @@ internal class WorkshopState(
     }
 
     fun command(text: String, voice: Boolean = false): Boolean {
+        if(visible && unlocked()) {
+            val close=Regex("""close (?:the |my |this )?project(?: (.+))?""").matchEntire(requestBody(text))
+            if(close!=null) {
+                if(building) report("Please wait for the build to finish.",voice)
+                else act(WorkshopAction("closeProject",close.groupValues[1]),voice=voice)
+                return true
+            }
+        }
         val routed=workshopRequest(text,visible)
         if(routed=="workshop help" && unlocked() && confirm==null && !building && !saving) {
             visible=true
@@ -423,6 +435,15 @@ internal class WorkshopState(
                 return true
             }
         }
+        if(visible && unlocked() && !saving && !building && confirm==null && weightAdvice.matches(body)) {
+            cancelAdvice()
+            val option=project.lighterOption()
+            priorRequest=project to text
+            suggestion=option?.first
+            exchange=option?.second.orEmpty()
+            report(option?.second ?: "Which part should I make lighter?",voice)
+            return true
+        }
         val follow=visible && followThrough.matches(body)
         if (follow && unlocked() && !building && confirm==null && !saving) {
             cancelAdvice()
@@ -433,8 +454,8 @@ internal class WorkshopState(
             }
             val (scene,request)=prior
             val original=requestBody(request).replaceFirst(instructionPrefix,"")
-            // Only replay a complete, validated user command. Model text needs approval.
-            val step=scene.proposedEdit(original)
+            // The user is approving the last visible suggestion for its original target.
+            val step=scene.proposedEdit(original) ?: suggestion
             if (step!=null) {
                 project=project.copy(selected=scene.selected)
                 act(step,voice=voice)
@@ -451,7 +472,7 @@ internal class WorkshopState(
         val build=openingBuild(requestBody(command)) ?: routed?.takeIf { explicitBench && spoken==null }
         val editing=build!=null || (visible && editIntent(body))
         val compound=body.replace(Regex("""[,]? and (?=(?:make|move|rotate|paint|add|change|set|adjust|increase|reduce|decrease|resize|connect) )""")," then ")
-        val adviceOnly=visible && Regex("""^(?:how (?:can|do|would|should) i|should i|tell me how|explain|don't|do not|what if|what would)\b""").containsMatchIn(body)
+        val adviceOnly=visible && Regex("""^(?:how (?:can|could|do|would|should) (?:i|we)|should i|tell me how|explain|don't|do not|what if|what would)\b""").containsMatchIn(body)
         val action=when {
             adviceOnly -> null
             visible && confirm?.verb=="proposal" && ((follow && !body.startsWith("no")) || body in setOf("yes","yes please","apply")) -> WorkshopAction("confirm")
@@ -491,6 +512,8 @@ internal class WorkshopState(
         if (visible && unlocked() && !building && confirm==null) {
             project.partAnswer(command)?.let {
                 cancelAdvice()
+                priorRequest=null
+                suggestion=null
                 report(it,voice)
                 return true
             }
@@ -517,6 +540,15 @@ internal class WorkshopState(
 
     fun act(action: WorkshopAction, approved: Boolean = false, voice: Boolean = false) {
         if (saving) return report("Still saving. Please repeat the edit when saving finishes.",voice)
+        if(action.verb=="closeProject" && action.value.isNotBlank()) {
+            val current=savedName.ifBlank { name }.ifBlank { "Untitled" }
+            fun spoken(label:String)=label.lowercase().trim().replace(Regex("""[-_ ]+""")," ")
+                .replace(Regex("""\b(one|two|three|four|five|six|seven|eight|nine|ten)$""")) {
+                    (listOf("one","two","three","four","five","six","seven","eight","nine","ten").indexOf(it.value)+1).toString()
+                }
+            if(spoken(current)!=spoken(action.value))
+                return report("The open project is $current. I left it open.",voice)
+        }
         if (action.verb !in setOf("select","reset","orbit")) {
             cancelAdvice()
             priorRequest=null
@@ -558,7 +590,7 @@ internal class WorkshopState(
         val key = library.keys.find { it.equals(value, true) }
         val p = project
         if (action.verb == "open" && key == null) return report("Project not found.",voice)
-        if (!approved && ((dirty && action.verb in listOf("new","open","close","draft")) ||
+        if (!approved && ((dirty && action.verb in listOf("new","open","close","closeProject","draft")) ||
                 (action.verb == "save" && key != null && library[key] != p))) {
             confirm = action.copy(value=value)
             pendingVoice = voice
@@ -569,7 +601,7 @@ internal class WorkshopState(
         shopping = false
         libraryOpen = false
         if (action.verb!="reverse") running=false
-        if (action.verb in listOf("close","new","open")) endSession()
+        if (action.verb in listOf("close","closeProject","new","open")) endSession()
         when (action.verb) {
             "assemblyPlan" -> {
                 val next=p.applyAssemblyPlan(value) ?: return report("I couldn't apply the full plan. Nothing changed.",voice)
@@ -661,6 +693,17 @@ internal class WorkshopState(
                 report((if(running) "Simulation running. " else "Static check. ")+result.report,voice)
             }
             "stop" -> report("Preview stopped.",voice)
+            "closeProject" -> {
+                visible=false
+                project=Project()
+                saved=project
+                previous=null
+                name=""
+                savedName=""
+                tool="Add"
+                returnHome()
+                report("Project closed.",voice)
+            }
             "close" -> { visible = false; project = saved; name = savedName; previous = null; report("Workshop closed.",voice) }
             "new" -> { tool="Add"; name = ""; savedName = ""; project = Project(); saved = project; previous = null; report("New project.",voice) }
             "open" -> {
@@ -736,6 +779,10 @@ internal fun rememberWorkshop(): WorkshopState {
         WorkshopState(ProjectLibrary(File(context.noBackupFilesDir, "workshop.json")), scope) {
             context.memoryUnlocked()
         }
+    }
+    val launcher=com.google.ai.edge.gallery.ui.home.LocalLauncher.current
+    SideEffect {
+        state.returnHome={ launcher?.open?.invoke(com.google.ai.edge.gallery.ui.home.Page.HOME) }
     }
     LaunchedEffect(state) { state.load() }
     return state

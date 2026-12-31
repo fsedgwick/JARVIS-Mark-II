@@ -44,4 +44,50 @@ class SeparateBuildTest {
         assertEquals("Rover 2",state.name)
         assertEquals(rover,disk.read()["Rover 2"])
     }
+
+    @Test fun applyLastSuggestionAndUndo()=runBlocking {
+        val state=WorkshopState(ProjectLibrary(folder.root.resolve("advice")),this){true}
+        state.visible=true
+        val start=Project().add("Cylinder")
+        state.project=start
+        state.command("How could we make this lighter?",true)
+        assertEquals(start,state.project)
+        state.command("Do that yourself",true)
+        assertTrue(state.project.total<start.total)
+        state.command("undo")
+        assertEquals(start,state.project)
+        state.answer={"I recommend making the cylinder purple."}
+        state.command("What colour would you recommend?",true)
+        yield()
+        state.command("Do that yourself",true)
+        assertEquals("purple",state.project.current!!.colour)
+        assertNull(state.confirm)
+        assertNull(start.adviceEdit("Delete it"))
+        assertNull(start.adviceEdit("Make it red or blue"))
+    }
+
+    @Test fun closeNamedProjectGoesHomeOnlyAfterConfirmation()=runBlocking {
+        val disk=ProjectLibrary(folder.root.resolve("close"))
+        val state=WorkshopState(disk,this){true}
+        var home=false
+        state.returnHome={home=true}
+        state.visible=true
+        state.command("Build a rover")
+        state.awaitSave()
+        state.command("Close project Atlas",true)
+        assertFalse(home)
+        assertTrue(state.visible)
+        state.command("Add a cube")
+        state.command("Close project Rover",true)
+        assertFalse(home)
+        assertEquals("closeProject",state.confirm?.verb)
+        state.command("cancel")
+        assertTrue(state.visible)
+        state.command("Hey Jarvis, close project Rover",true)
+        state.command("confirm")
+        assertTrue(home)
+        assertFalse(state.visible)
+        assertTrue(state.project.parts.isEmpty())
+        assertTrue(disk.read().containsKey("Rover"))
+    }
 }
