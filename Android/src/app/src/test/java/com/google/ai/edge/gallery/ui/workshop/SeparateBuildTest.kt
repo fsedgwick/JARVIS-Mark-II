@@ -90,4 +90,24 @@ class SeparateBuildTest {
         assertTrue(state.project.parts.isEmpty())
         assertTrue(disk.read().containsKey("Rover"))
     }
+    @Test fun spokenGarageDoorMovesOnItsRails()=runBlocking {
+        val state=WorkshopState(ProjectLibrary(folder.root.resolve("garage")),this){true}
+        state.visible=true
+        state.answer={error("Must build locally")}
+        state.command("Design a miniature automatic garage door with a motor, a supporting frame and a sensor.",true)
+        state.awaitSave()
+        val model=state.project
+        assertEquals("Garage door",state.name)
+        assertTrue(model.parts.map { it.shape }.containsAll(listOf("Motor","Rail","Sensor","Battery","Controller")))
+        assertEquals(model,state.library[state.name])
+        assertEquals("garage",assemblyRequest("Build an automatic garage door with a motor, a supporting frame, and a sensor"))
+        fun position(p:Project,t:Float)=p.transforms("Handle",t).fold(Vertex(0f,0f,0f)) { point,op -> op(point) }
+        val powered=model.simulation().scene
+        val half=50f/powered.links.single { it.kind=="slider" }.speed
+        assertTrue(half.isFinite())
+        assertEquals(Vertex(0f,2f,0f),position(powered,half))
+        assertEquals(Vertex(0f,0f,0f),position(powered,2*half))
+        val off=model.copy(parts=model.parts.map { if(it.shape=="Battery") it.copy(ratings=it.ratings.copy(enabled=false)) else it })
+        assertEquals(Vertex(0f,0f,0f),position(off.simulation().scene,half))
+    }
 }

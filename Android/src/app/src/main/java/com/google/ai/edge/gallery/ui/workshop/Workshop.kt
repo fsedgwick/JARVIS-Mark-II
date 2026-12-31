@@ -380,7 +380,7 @@ internal class WorkshopState(
         if(unlocked() && !building && !saving && confirm==null) assemblyRequest(body)?.let { kind ->
             if(visible || kind!="stage") {
                 lastRequest=text.take(500)
-                if(fresh!=null && kind!="stage") saveBuild(fresh.second,Project().generate(kind),voice)
+                if(fresh!=null && kind!="stage") saveBuild(if(kind=="garage") "Garage door" else fresh.second,Project().generate(kind),voice)
                 else act(WorkshopAction("generate",kind),voice=voice)
                 return true
             }

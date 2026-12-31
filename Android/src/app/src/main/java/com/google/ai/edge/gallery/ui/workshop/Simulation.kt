@@ -152,7 +152,7 @@ internal fun Project.simulation(): Simulation {
     }
     val lit=lamps.filter { factors[it.name]==1f }.map { it.name }.toSet()
     for (lamp in lit) notes+="$lamp • lit by ${sources[lamp]}"
-    val preview=scene.copy(parts=scene.parts.map { if (it.name in lit) it.copy(output=1f) else it },links=scene.links.map { it.copy(speed=it.speed*(factors[it.child] ?: 1f)) })
+    val preview=scene.copy(parts=scene.parts.map { if (it.name in lit) it.copy(output=1f) else it },links=scene.links.map { it.copy(speed=it.speed*(factors[scene.liftDrive(it)?.name ?: it.child] ?: 1f)) })
     val overlaps=preview.contacts(0f)
     if (overlaps.isNotEmpty()) notes+="Possible initial overlaps: "+overlaps.joinToString()
     return Simulation(preview,notes.joinToString("\n"),runtime)
