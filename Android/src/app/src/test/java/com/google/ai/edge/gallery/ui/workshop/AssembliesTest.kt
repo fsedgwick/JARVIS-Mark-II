@@ -69,6 +69,7 @@ class AssembliesTest {
         assertEquals("proposal",state.confirm?.verb)
         assertTrue(state.project.parts.isEmpty())
         state.command("confirm")
+        state.awaitSave()
         assertTrue(state.project.chain("Camera").any { it.parent=="Controller" })
         assertEquals(4,state.project.parts.count { it.shape=="Motor" })
         state.command("undo")

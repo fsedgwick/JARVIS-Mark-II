@@ -10,6 +10,7 @@ class MechanismsTest {
         val state=WorkshopState(ProjectLibrary(folder.root.resolve("test")),this){true}
         state.visible=true
         state.command("Build a tilting camera with a sensor",true)
+        state.awaitSave()
         assertTrue(state.project.chain("Sensor").any { it.child=="Servo" })
         state.command("undo")
         assertTrue(state.project.parts.isEmpty())
@@ -18,6 +19,7 @@ class MechanismsTest {
         kotlinx.coroutines.yield()
         assertEquals("proposal",state.confirm?.verb)
         state.command("confirm")
+        state.awaitSave()
         assertEquals(Project().applyAssemblyPlan(camera),state.project)
     }
 

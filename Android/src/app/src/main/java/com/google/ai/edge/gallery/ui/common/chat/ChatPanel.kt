@@ -1906,7 +1906,7 @@ fun ChatPanel(
         if(!cover) SlashSkillOverlayLayer(state=slashSkillOverlayState)
         if(launcher!=null) when(launcher.page) {
             Page.HOME,Page.WORKSHOP -> launcher.home()
-            Page.CHAT -> {
+            Page.CHAT -> if(workshop?.visible!=true) {
                 val signal=asrDictationViewModel?.uiState?.collectAsState()?.value
                 val playing=ttsController?.playbackState?.collectAsState()?.value ==
                     com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState.PLAYING

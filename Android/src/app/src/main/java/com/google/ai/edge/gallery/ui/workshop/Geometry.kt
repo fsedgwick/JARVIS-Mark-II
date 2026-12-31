@@ -18,7 +18,7 @@ internal data class Face(val index: Int, val vertices: List<Vertex>, val shade: 
 }
 
 // Orthographic camera. Project the same polygons for drawing and touch picking.
-internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> = emptyMap()): List<Face> {
+internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> = emptyMap(), meshes: Map<Int,List<Part>> = emptyMap()): List<Face> {
     val ax = Math.toRadians(pitch.toDouble()).toFloat()
     val ay = Math.toRadians(yaw.toDouble()).toFloat()
     val cy = cos(ay); val sy = sin(ay); val cx = cos(ax); val sx = sin(ax)
@@ -129,7 +129,7 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
         if (part.shape in hardwareSizes) {
             val drive = links.firstOrNull { it.child==part.name && it.kind=="motor" }
             val phase = if (seconds!=null && drive!=null) seconds*drive.speed/100f else null
-            part.mesh(phase).forEachIndexed { i,piece -> render(piece,cut=i !in moving) }
+            (meshes[index] ?: part.mesh(phase)).forEachIndexed { i,piece -> render(piece,cut=i !in moving) }
         } else render(part)
         if (part.carving!=null) render(part,walls=true)
     }
@@ -149,6 +149,7 @@ internal fun Project.stationaryFaces(): Map<Int,List<Face>> {
 
 // Keep only the last frame. Selection and zoom are applied after projection.
 internal class EditFaces {
+    private var meshes = emptyMap<Int,List<Part>>()
     private var previous: Project? = null
     private var groups = emptyMap<Int,List<Face>>()
     private var result = emptyList<Face>()
@@ -159,7 +160,19 @@ internal class EditFaces {
             if(old.parts==scene.parts) return result
             groups.filterKeys { old.parts[it]==scene.parts.getOrNull(it) }
         } else emptyMap()
-        result=scene.faces(cached=reuse)
+        // Hardware geometry is local to the part and survives camera-only changes.
+        if(old?.parts!=scene.parts) {
+            val last=meshes
+            meshes=buildMap {
+                scene.parts.forEachIndexed { i,part ->
+                    if(part.shape in hardwareSizes) {
+                        val existing=last[i]?.takeIf { old?.parts?.getOrNull(i)==part }
+                        put(i,existing ?: part.mesh(null))
+                    }
+                }
+            }
+        }
+        result=scene.faces(cached=reuse,meshes=meshes)
         groups=result.groupBy { it.index }
         previous=scene
         return result
@@ -194,4 +207,29 @@ internal fun Project.cameraView(label:String): Project {
         else -> -30f to 22f
     }
     return copy(yaw=yaw,pitch=pitch,zoom=1f).fitAdditions()
+}
+
+// Used by a single worker coroutine per preview. Keep simulation time independent of draw rate.
+internal class PreviewFrame(val seconds:Float,val faces:List<Face>,val collision:String?)
+
+internal fun previewDue(previous:Float,next:Float,speaking:Boolean):Boolean =
+    !speaking || previous<0f || next-previous>=.032f
+
+internal class PreviewRenderer(private val scene:Project) {
+    private val fixed=scene.stationaryFaces()
+    private val freeArm=scene.hasFreeArm()
+    private var contacts=scene.contacts(0f)
+    private var checked=0f
+
+    fun frame(seconds:Float):PreviewFrame {
+        if(seconds-checked>=.05f) {
+            val current=scene.contacts(seconds)
+            val collision=(current-contacts).firstOrNull()
+            contacts=current
+            checked=seconds
+            if(collision!=null) return PreviewFrame(seconds,emptyList(),collision)
+        }
+        val pose=if(freeArm) scene.previewArms(seconds) else scene
+        return PreviewFrame(seconds,pose.faces(seconds,fixed),null)
+    }
 }

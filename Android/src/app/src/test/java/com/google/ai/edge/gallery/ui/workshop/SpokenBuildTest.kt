@@ -16,6 +16,7 @@ class SpokenBuildTest {
         state.command("Hey Jarvis, open work shop",true)
         assertTrue(state.listening())
         state.command("Can you please build me a black steel cylinder with a red triangle on top and a ring at the bottom of the cylinder?",true)
+        state.awaitSave()
         assertEquals(state.message,3,state.project.parts.size)
         val (base,top,bottom)=state.project.parts
         assertEquals("Steel",base.material)
@@ -31,6 +32,7 @@ class SpokenBuildTest {
     @Test fun openingAndBuildingTogether() = runBlocking {
         val state=bench(this)
         state.command("Open workshop and build a robotic arm",true)
+        state.awaitSave()
         assertTrue(state.project.parts.map { it.name }.containsAll(arm().map { it.name }))
         assertTrue(state.project.parts.any { it.shape=="Servo" })
         state.command("Add two wheels",true)
@@ -64,6 +66,7 @@ class SpokenBuildTest {
         assertEquals("proposal",state.confirm?.verb)
         assertTrue(state.project.parts.isEmpty())
         state.command("yes",true)
+        state.awaitSave()
         assertEquals("red",state.project.current!!.colour)
         assertTrue(state.project.current!!.y>0f)
         state.command("undo",true)
@@ -80,6 +83,7 @@ class SpokenBuildTest {
         assertTrue(state.listening())
         assertEquals("proposal",state.confirm?.verb)
         state.command("yes",true)
+        state.awaitSave()
         assertEquals(2,state.project.parts.size)
         state.command("Wider",true)
         assertTrue(state.project.current!!.width>1f)

@@ -162,7 +162,7 @@ internal class WorkshopState(
 
     private var proposedScene: Project? = null
     private var priorRequest: Pair<Project,String>? = null
-    private fun ask(question: String, voice: Boolean, editing: Boolean=false, scene: Project=project) {
+    private fun ask(question: String, voice: Boolean, editing: Boolean=false, scene: Project=project, newTitle:String="") {
         if (priorRequest?.first?.sameDesign(scene)!=true) exchange=""
         priorRequest=scene to question
         val title=name
@@ -171,7 +171,8 @@ internal class WorkshopState(
         message=if(editing) "Checking the requested edit…" else "Reviewing the current design…"
         advice=scope.launch {
             val response=try {
-                val prompt=if(editing) scene.editPrompt(question,context) else scene.questionPrompt(title,question,context)
+                val target=if(newTitle.isEmpty()) scene else Project()
+                val prompt=if(editing) target.editPrompt(question,if(newTitle.isEmpty()) context else "") else scene.questionPrompt(title,question,context)
                 withTimeoutOrNull(45000L) {
                     val first=answer(prompt).trim()
                     if(editing && isBuildRequest(question) && modelRefusal(first)) {
@@ -192,13 +193,13 @@ internal class WorkshopState(
             }
             if (editing) {
                 if (saving || building || confirm!=null) return@launch
-                if (scene.proposedEdit(response)==null) {
+                if ((if(newTitle.isEmpty()) scene else Project()).proposedEdit(response)==null) {
                     if(isBuildRequest(question)) report("Nothing changed. I couldn't get a complete build plan. What should the main part be?",voice)
                     else report("Nothing changed. Which part and what adjustment? Try ‘make the cylinder 5 millimetres wider’.",voice)
                     return@launch
                 }
                 proposedScene=scene
-                confirm=WorkshopAction("proposal",response)
+                confirm=WorkshopAction("proposal",response,projectTitle=newTitle)
                 pendingVoice=voice
                 report("Apply this edit? $response. Say confirm or cancel.",voice)
                 return@launch
@@ -306,6 +307,43 @@ internal class WorkshopState(
         if(!running && !explode && start!=project) transition=Transition(start,project,WorkshopAction("orbit"))
     }
 
+    private fun saveBuild(title:String,next:Project?,voice:Boolean) {
+        if(next==null || next.parts.isEmpty()) return report("I couldn't build that project. Nothing changed.",voice)
+        if(carvingJob?.isActive==true) return report("Please finish carving first.",voice)
+        cancelAdvice()
+        visible=true
+        val original=project
+        val originalName=name
+        val draft=if(dirty && original.parts.isNotEmpty()) originalName to original else null
+        saving=true
+        scope.launch {
+            try {
+                val (key,entries)=withContext(Dispatchers.IO) { storage.saveBuild(title,next,draft) }
+                library=entries
+                if(!visible || !unlocked() || project!=original || name!=originalName) {
+                    if(visible && unlocked()) report("Saved $key under Projects. Your current design stayed open.",voice)
+                    return@launch
+                }
+                shopping=false
+                libraryOpen=false
+                running=false
+                explode=false
+                transition=null
+                previous=Project()
+                project=next
+                saved=next
+                name=key
+                savedName=key
+                tool=if(next.parts.any { it.shape=="Servo" }) "Motion" else "Parts"
+                if(voice) guided=true
+                report("Built and saved $key as a new project.",voice)
+            } catch(e:Exception) {
+                if(e is CancellationException) throw e
+                report("Couldn't save a new project. Your original stays open.",voice)
+            } finally { saving=false }
+        }
+    }
+
     fun command(text: String, voice: Boolean = false): Boolean {
         val routed=workshopRequest(text,visible)
         if(routed=="workshop help" && unlocked() && confirm==null && !building && !saving) {
@@ -314,7 +352,13 @@ internal class WorkshopState(
             report(workshopHelp,voice)
             return true
         }
-        val command = routed ?: if (visible && savedName.isNotEmpty()) {
+        if(visible && unlocked() && !saving && !building && confirm==null && copyBuildRequest(requestBody(text)) && project.parts.isNotEmpty()) {
+            lastRequest=text.take(500)
+            saveBuild(name.ifBlank { "Model" },project,voice)
+            return true
+        }
+        val fresh=projectBuild(routed ?: text)
+        val command = fresh?.first ?: routed ?: if (visible && savedName.isNotEmpty()) {
             text.replace(Regex("(?i) (?:to|in|on) (?:the )?project " + Regex.escape(savedName) + "[.!?]*$"),"")
         } else text
         val cleaned = if (visible) command.trim().trimEnd('.', '!', '?', ',').replace(
@@ -324,7 +368,8 @@ internal class WorkshopState(
         if(unlocked() && !building && !saving && confirm==null) assemblyRequest(body)?.let { kind ->
             if(visible || kind!="stage") {
                 lastRequest=text.take(500)
-                act(WorkshopAction("generate",kind),voice=voice)
+                if(fresh!=null && kind!="stage") saveBuild(fresh.second,Project().generate(kind),voice)
+                else act(WorkshopAction("generate",kind),voice=voice)
                 return true
             }
         }
@@ -418,6 +463,20 @@ internal class WorkshopState(
                 ?: cleaned.takeIf { it!=command }?.let { workshopCommand(it,true) }
                 ?: body.takeIf { editing }?.let { workshopCommand(it,true) }
         }?.takeUnless { editing && it.verb=="measure" && !body.startsWith("give") }
+        if(fresh!=null && (visible || build!=null || action!=null) && unlocked() && !building && !saving && confirm==null) {
+            lastRequest=text.take(500)
+            visible=true
+            if(voice) guided=true
+            if(action!=null && action.verb in setOf("add","sequence")) {
+                saveBuild(fresh.second,Project().edit(action).first.fitAdditions(),voice)
+                return true
+            }
+            if(action==null) {
+                cancelAdvice()
+                ask(build ?: body,voice,true,newTitle=fresh.second)
+                return true
+            }
+        }
         if (action==null && build!=null && unlocked() && !building && !saving && confirm==null) {
             visible=true
             if (voice) guided=true
@@ -480,8 +539,14 @@ internal class WorkshopState(
         if (action.verb=="proposal") {
             val snapshot=proposedScene
             proposedScene=null
-            val step=if (approved && snapshot!=null && snapshot.sameDesign(project) && unlocked()) snapshot.proposedEdit(action.value) else null
+            val target=if(action.projectTitle.isEmpty()) snapshot else Project()
+            val step=if (approved && snapshot!=null && snapshot.sameDesign(project) && unlocked()) target?.proposedEdit(action.value) else null
             if (step==null || snapshot==null) return report("The design changed. Please ask again.",voice)
+            if(action.projectTitle.isNotEmpty()) {
+                val next=if(step.verb=="assemblyPlan") Project().applyAssemblyPlan(step.value)
+                    else Project().edit(step).first.fitAdditions()
+                return saveBuild(action.projectTitle,next,voice)
+            }
             project=project.copy(selected=snapshot.selected)
             return act(step,voice=voice)
         }
@@ -943,51 +1008,40 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
         val spread=remember(state.project) { Transition(state.project,state.project.exploded(),WorkshopAction("expand")) }
         spread.frame(separation)
     } else motion?.frame(progress.value) ?: state.project
-    var elapsed by remember { mutableFloatStateOf(0f) }
     val simulation = remember(p,state.running) { if(state.running) p.simulation() else null }
     val preview = simulation?.scene ?: p
-    LaunchedEffect(state.running,preview) {
-        elapsed=0f
-        if (state.running) {
-            val start=withFrameNanos { it }
-            var contacts=preview.contacts(0f)
-            var checked=0f
-            while (isActive) {
-                val next=withFrameNanos { (it-start)/1e9f }
-                if (simulation!=null && next>=simulation.runtimeSeconds) {
-                    state.message="Paused • estimated battery depleted. Tap the model to exit."
-                    break
-                }
-                if (next-checked>=.05f) {
-                    val current=withContext(Dispatchers.Default) { preview.contacts(next) }
-                    val collision=(current-contacts).firstOrNull()
-                    contacts=current
-                    if (collision!=null) {
-                        state.message="Paused at ${next.fmt()} s • possible collision: $collision. Tap the model to exit.\n"+state.message
-                        break
-                    }
-                    checked=next
-                }
-                elapsed=next
+    val editFaces=remember { EditFaces() }
+    val rest=remember(preview) { editFaces.render(preview) }
+    val latestFaces by rememberUpdatedState(rest)
+    // Read the published frame only in draw. One in-flight projection, no queued frames.
+    var rendered by remember(simulation) { mutableStateOf<PreviewFrame?>(null,referentialEqualityPolicy()) }
+    LaunchedEffect(simulation) {
+        if(simulation==null) return@LaunchedEffect
+        val renderer=withContext(Dispatchers.Default) { PreviewRenderer(preview) }
+        val start=withFrameNanos { it }
+        var previous=-1f
+        while(isActive) {
+            val next=withFrameNanos { (it-start)/1e9f }
+            if(next>=simulation.runtimeSeconds) {
+                state.message="Paused • estimated battery depleted. Tap the model to exit."
+                break
             }
+            if(!previewDue(previous,next,state.speaking)) continue
+            val frame=withContext(Dispatchers.Default) { renderer.frame(next) }
+            if(frame.collision!=null) {
+                state.message="Paused at ${next.fmt()} s • possible collision: ${frame.collision}. Tap the model to exit.\n"+state.message
+                break
+            }
+            rendered=frame
+            previous=next
         }
     }
-    val time=if(state.running) elapsed else null
-    val fixed = remember(preview,state.running) {
-        if (state.running) preview.stationaryFaces() else emptyMap()
-    }
-    val editFaces=remember { EditFaces() }
-    val faces = remember(preview, time) {
-        val frame=if(time!=null && preview.hasFreeArm()) preview.previewArms(time) else preview
-        if(time==null) editFaces.render(frame) else frame.faces(time,fixed)
-    }
-    val latestFaces by rememberUpdatedState(faces)
     var trace by remember { mutableStateOf(emptyList<Offset>()) }
     var dragging by remember { mutableStateOf(false) }
     var alignment by remember { mutableStateOf<SnapResult?>(null) }
     var overBin by remember { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xff103956),ink))).border(1.dp,cyan.copy(alpha=.34f),RoundedCornerShape(14.dp))) {
-        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Drag corners to resize, circle to rotate, part to move, space to orbit, pinch to zoom." }
+        Canvas(Modifier.fillMaxSize().graphicsLayer().semantics { contentDescription = "Drag corners to resize, circle to rotate, part to move, space to orbit, pinch to zoom." }
             .pointerInput(state,inspect,separating,p.zoom.takeIf { inspect }) {
                 if(separating && !inspect) return@pointerInput
                 if(inspect) {
@@ -1102,6 +1156,9 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                     }
                 }
             }) {
+            val frame=rendered
+            val time=frame?.seconds
+            val faces=frame?.faces ?: rest
             val scale = size.minDimension * p.zoom / 5
             val grid = 28.dp.toPx()
             if(state.wireframe) {
@@ -1148,6 +1205,11 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             }
             val path=Path()
             val wireframe=state.wireframe
+            val normalStroke=Stroke(1f)
+            val selectedStroke=Stroke(1.4f)
+            val glowStroke=Stroke(3.dp.toPx())
+            val wireStroke=Stroke(.65.dp.toPx())
+            val selectedWireStroke=Stroke(1.25.dp.toPx())
             faces.forEach { face ->
                 val part = p.parts[face.index]
                 val rgb = Color(paintValue(face.tint ?: part.colour))
@@ -1163,14 +1225,14 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 val selected = face.index == p.selected
                 if(wireframe) {
                     drawPath(path,cyan.copy(alpha=.05f))
-                    if(selected) drawPath(path,cyan.copy(.12f),style=Stroke(3.dp.toPx()))
+                    if(selected) drawPath(path,cyan.copy(.12f),style=glowStroke)
                     drawPath(path,if(selected) Color(0xffffbc68) else cyan.copy(alpha=.56f),
-                        style=Stroke(if(selected) 1.25.dp.toPx() else .65.dp.toPx()))
+                        style=if(selected) selectedWireStroke else wireStroke)
                     return@forEach
                 }
                 drawPath(path, Color(rgb.red*shade, rgb.green*shade, rgb.blue*shade))
                 if (part.carving==null) drawPath(path, if (selected) cyan.copy(alpha = if (part.shape == "Cube") .9f else .24f)
-                    else rgb.copy(alpha = .34f), style = Stroke(if (selected) 1.4f else 1f))
+                    else rgb.copy(alpha = .34f), style = if(selected) selectedStroke else normalStroke)
             }
             if(!state.running && p.current!=null && !dragging) {
                 val pt=center+BenchView(p.yaw,p.pitch).center(requireNotNull(p.current))*scale
@@ -1221,7 +1283,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
         }
         if (!separating && !inspect && !state.drawing && !state.running && !dragging && p.current!=null) {
             Canvas(Modifier.fillMaxSize()) {
-                val handles=faces.handles(p.selected,center,size.minDimension*p.zoom/5,density) ?: return@Canvas
+                val handles=rest.handles(p.selected,center,size.minDimension*p.zoom/5,density) ?: return@Canvas
                 val corners=handles.corners
                 for (i in corners.indices) {
                     drawLine(cyan.copy(alpha=.8f),corners[i],corners[(i+1)%4],1.dp.toPx())

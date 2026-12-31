@@ -28,9 +28,11 @@ class WorkshopIntentTest {
     @Test fun spokenRequestsStayInEditor()=runBlocking {
         val state=WorkshopState(ProjectLibrary(folder.root.resolve("bench")),this){true}
         assertTrue(state.command("Can you help me generate a 3D model of a robotic arm inside the workshop?",true))
+        state.awaitSave()
         assertTrue(state.project.parts.any { it.shape=="Servo" })
         state.command("undo")
         state.command("Inside the workshop, could you help me build a tilting camera with a sensor?",true)
+        state.awaitSave()
         assertTrue(state.project.parts.any { it.shape=="Camera" })
         state.command("undo")
         state.command("Help me add a red cylinder",true)
@@ -57,6 +59,7 @@ class WorkshopIntentTest {
         assertEquals("proposal",state.confirm?.verb)
         assertTrue(state.project.parts.isEmpty())
         state.command("yes")
+        state.awaitSave()
         assertEquals(2,state.project.parts.size)
         val before=state.project
         state.plan={"Delete it"}

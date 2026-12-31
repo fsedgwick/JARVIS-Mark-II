@@ -92,6 +92,27 @@ internal class ProjectLibrary(private val file: File) {
         return write(library)
     }
 
+    // Commit the old draft and new build together, never replacing a saved version.
+    fun saveBuild(title:String,scene:Project,draft:Pair<String,Project>?):Pair<String,Map<String,Project>> {
+        val entries=read().toMutableMap()
+        fun insert(label:String,model:Project):String {
+            val base=label.trim().ifBlank { "Untitled" }
+            var n=1
+            while(true) {
+                val suffix=if(n==1) "" else " $n"
+                val key=base.take(48-suffix.length).trimEnd()+suffix
+                if(entries.keys.none { it.equals(key,true) }) {
+                    entries[key]=model
+                    return key
+                }
+                n++
+            }
+        }
+        draft?.let { insert(it.first,it.second) }
+        val key=insert(title,scene)
+        return key to write(entries)
+    }
+
     fun manage(name: String, replacement: String?): Map<String, Project> {
         val library = read().toMutableMap()
         val scene = requireNotNull(library.remove(name))
@@ -117,7 +138,7 @@ internal class ProjectLibrary(private val file: File) {
 
 internal data class WorkshopAction(
     val verb: String, val value: String = "", val target: String = "it",
-    val direction: String = "", val amount: Float = 0f, val material: String = "", val link: Link? = null
+    val direction: String = "", val amount: Float = 0f, val material: String = "", val link: Link? = null, val projectTitle:String = ""
 )
 
 internal fun workshopCommand(input: String, open: Boolean): WorkshopAction? {
