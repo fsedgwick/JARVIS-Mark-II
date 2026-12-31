@@ -37,8 +37,8 @@ internal fun Assembly(state:WorkshopState) {
     Column(Modifier.width(172.dp).fillMaxHeight().deck().padding(9.dp),
         verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text("ASSEMBLY   /   "+scene.parts.size,color=accent,fontSize=11.sp,letterSpacing=1.sp)
-        StudioKey("+ Robotic arm",modifier=Modifier.fillMaxWidth()) {
-            state.act(WorkshopAction("add","Arm"))
+        StudioKey("+ Powered arm",modifier=Modifier.fillMaxWidth()) {
+            state.act(WorkshopAction("generate","arm"))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -97,7 +97,7 @@ internal fun StudioCanvas(state:WorkshopState, modifier:Modifier, viewport:@Comp
             }
             StudioKey(if(state.wireframe) "Solid" else "Wireframe",state.wireframe) { state.wireframe=!state.wireframe }
             if(state.project.parts.size>1 && !state.running) {
-                StudioKey(if(state.explode) "Assemble" else "Explode",state.explode) { state.explode=!state.explode }
+                StudioKey(if(state.explode) "Assemble" else "Expand",state.explode) { state.spreadAmount=1f; state.explode=!state.explode }
             }
             for(label in listOf("3D","Front","Top","Side")) {
                 StudioKey(label) {
@@ -105,7 +105,22 @@ internal fun StudioCanvas(state:WorkshopState, modifier:Modifier, viewport:@Comp
                 }
             }
         }
+        if(state.explode && !state.running && state.project.parts.size>1) {
+            Row(Modifier.fillMaxWidth().deck().padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text("Spacing  ${(100*state.spreadAmount).toInt()}%",color=accent,fontSize=12.sp)
+                Slider(state.spreadAmount,{ state.spreadAmount=it },Modifier.weight(1f),valueRange=.1f..1f)
+            }
+        }
         viewport(Modifier.weight(1f).fillMaxWidth())
+        if(state.explode && !state.running && state.project.parts.size>1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                state.project.parts.forEachIndexed { i,part ->
+                    StudioKey(part.name,i==state.project.selected) {
+                        state.project=state.project.copy(selected=i)
+                    }
+                }
+            }
+        }
         if(state.focused) {
             Row(Modifier.fillMaxWidth().deck().padding(6.dp),verticalAlignment=Alignment.CenterVertically) {
                 com.google.ai.edge.gallery.ui.common.Reactor(Modifier.size(68.dp),state.level,state.speaking)

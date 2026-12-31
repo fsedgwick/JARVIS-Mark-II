@@ -51,7 +51,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           working-directory: ./Android/src
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.google.ai.edge.gallery.MainActivitySmokeTest
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.google.ai.edge.gallery.MainActivitySmokeTest,com.google.ai.edge.gallery.LauncherUiTest
 
       - name: Verify the startup smoke test ran
         run: |

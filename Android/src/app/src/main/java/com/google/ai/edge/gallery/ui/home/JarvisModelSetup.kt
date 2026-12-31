@@ -58,11 +58,12 @@ internal fun setupComplete(chat: Status?, voice: Status?) =
 internal fun JarvisModelSetup(
   manager: ModelManagerViewModel,
   state: ModelManagerUiState,
+  canStart: Boolean,
   onReady: () -> Unit,
-) {
-  if (state.loadingModelAllowlistError.isNotEmpty()) return
+): (@Composable () -> Unit)? {
+  if (state.loadingModelAllowlistError.isNotEmpty()) return null
   val checked by manager.speechDownloadsChecked.collectAsState()
-  if (!checked) return
+  if (!checked) return null
   val context = LocalContext.current
   val task = state.tasks.firstOrNull { it.id == "llm_chat" }
   val gemma = task?.models?.firstOrNull { it.name.equals("Gemma-4-E2B-it", ignoreCase = true) }
@@ -82,11 +83,11 @@ internal fun JarvisModelSetup(
   if (setupComplete(gemma?.let { statuses[it.name]?.status }, kokoro?.let { statuses[it.name]?.status })) {
     val latestReady by rememberUpdatedState(onReady)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle,canStart) {
       clearQueue()
       lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { latestReady() }
     }
-    return
+    return null
   }
   val missing = models.filter { needsJarvisDownload(statuses[it.name]?.status) }
   val gates = rememberModelDownloadGates(manager)
@@ -138,33 +139,35 @@ internal fun JarvisModelSetup(
     }
   }
 
-  Card(modifier = Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text("JARVIS • Offline setup", style = MaterialTheme.typography.titleMedium)
-      if (gemma == null) Text("Gemma 4 E2B is missing from this device’s catalogue.")
-      if (kokoro == null) Text("Kokoro is missing from this device’s catalogue.")
-      for (model in models) SetupProgress(model, statuses[model.name])
-      if (missing.isNotEmpty()) {
-        val size = Formatter.formatFileSize(context, missing.sumOf { it.downloadInfo.totalBytes })
-        Text("Start on unmetered Wi-Fi. Stay connected until both downloads finish.")
-        if (kokoro in missing && !manager.ttsSettingsRepository.hasUserExplicitTtsSelection()) {
-          Text("Enable spoken replies with a British male voice when available.")
-        }
-        if (queued.isNotEmpty()) {
-          Text("Waiting for unmetered Wi-Fi. Keep this screen open.")
-          TextButton(onClick = { clearQueue() }) { Text("Cancel setup") }
-        } else {
-          Button(
-            enabled = !checking,
-            onClick = { queued = missing.map { it.name } },
-          ) {
-            Text(if (checking) "Checking access…" else "Download missing models ($size)")
+  return {
+    Card(modifier = Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("JARVIS • Offline setup", style = MaterialTheme.typography.titleMedium)
+        if (gemma == null) Text("Gemma 4 E2B is missing from this device’s catalogue.")
+        if (kokoro == null) Text("Kokoro is missing from this device’s catalogue.")
+        for (model in models) SetupProgress(model, statuses[model.name])
+        if (missing.isNotEmpty()) {
+          val size = Formatter.formatFileSize(context, missing.sumOf { it.downloadInfo.totalBytes })
+          Text("Start on unmetered Wi-Fi. Stay connected until both downloads finish.")
+          if (kokoro in missing && !manager.ttsSettingsRepository.hasUserExplicitTtsSelection()) {
+            Text("Enable spoken replies with a British male voice when available.")
+          }
+          if (queued.isNotEmpty()) {
+            Text("Waiting for unmetered Wi-Fi. Keep this screen open.")
+            TextButton(onClick = { clearQueue() }) { Text("Cancel setup") }
+          } else {
+            Button(
+              enabled = !checking,
+              onClick = { queued = missing.map { it.name } },
+            ) {
+              Text(if (checking) "Checking access…" else "Download missing models ($size)")
+            }
           }
         }
       }
     }
+    Spacer(Modifier.height(16.dp))
   }
-  Spacer(Modifier.height(16.dp))
 }
 
 @Composable

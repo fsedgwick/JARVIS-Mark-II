@@ -20,6 +20,9 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import com.google.ai.edge.gallery.ui.home.LocalLauncher
+import com.google.ai.edge.gallery.ui.home.Page
+import com.google.ai.edge.gallery.ui.home.parentPage
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -242,6 +245,7 @@ fun ChatView(
         }
     }
 
+    val launcher=LocalLauncher.current
     BackHandler {
         val isModelInitializing = selectedModel.initializing
 
@@ -249,6 +253,11 @@ fun ChatView(
             scope.launch {
                 drawerState.close()
             }
+        } else if (launcher?.page==Page.HOME && curDownloadStatus?.status==ModelDownloadStatusType.SUCCEEDED && context is android.app.Activity) {
+            // Keep the live wake session in Recents instead of popping to a second launcher.
+            context.moveTaskToBack(true)
+        } else if (launcher!=null && launcher.page!=Page.HOME) {
+            launcher.open(launcher.page.parentPage())
         } else if (
             !isModelInitializing &&
             !uiState.inProgress
@@ -428,7 +437,8 @@ fun ChatView(
                             val isAutoCompactEnabled =
                                 uiState.autoCompactByTask[task.id] ?: false
 
-                            Column(
+                            if(launcher==null || launcher.page==Page.DETAILS ||
+                                modelManagerUiState.modelDownloadStatus[selectedModel.name]?.status != ModelDownloadStatusType.SUCCEEDED) Column(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
 
@@ -526,7 +536,7 @@ fun ChatView(
                                     },
 
                                     onBackClicked = {
-                                        handleNavigateUp()
+                                        if(launcher!=null) launcher.open(Page.CHAT) else handleNavigateUp()
                                     },
 
                                     onModelSelected = { prevModel, curModel ->

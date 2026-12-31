@@ -15,6 +15,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,7 +50,7 @@ internal fun SystemStrip() {
 }
 
 @Composable
-internal fun Reactor(modifier:Modifier, level:Float=0f, speaking:Boolean=false, animate:Boolean=true, large:Boolean=false) {
+internal fun Reactor(modifier:Modifier, level:Float=0f, speaking:Boolean=false, animate:Boolean=true, large:Boolean=false, blank:Boolean=false) {
     val rotation=if(animate) rememberInfiniteTransition(label="reactor").animateFloat(0f,360f,
         infiniteRepeatable(tween(if(speaking) 3600 else 16000,easing=LinearEasing)),label="orbit") else null
     val amplitude=animateFloatAsState(level.coerceIn(0f,1f),tween(90),label="signal")
@@ -74,7 +76,7 @@ internal fun Reactor(modifier:Modifier, level:Float=0f, speaking:Boolean=false, 
             repeat(4) { arc(.74f,-angle*2+90*it,67f,.04f,.68f) }
             arc(.56f+signal*.09f,0f,360f,.014f,.95f)
         }
-        Text(if(large) "J.A.R.V.I.S." else "J",fontFamily=FontFamily.Monospace,color=Color.White,fontSize=if(large) 20.sp else 10.sp)
+        if(!blank) Text(if(large) "J.A.R.V.I.S." else "J",fontFamily=FontFamily.Monospace,color=Color.White,fontSize=if(large) 20.sp else 10.sp)
     }
 }
 
@@ -110,5 +112,22 @@ internal fun VoiceDeck(level:Float,speaking:Boolean,live:String,last:String) {
             Text(when { live.isNotBlank() -> "Live • $live"; last.isNotBlank() -> "Last heard • $last"; else -> "J.A.R.V.I.S.   /   MARK II" },color=Color.White,
                 fontSize=13.sp,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+internal fun CircleChat(level:Float,speaking:Boolean,busy:Boolean,open:()->Unit) {
+    val beat=rememberInfiniteTransition(label="breathing").animateFloat(.90f,1f,
+        infiniteRepeatable(tween(if(busy) 620 else 1800,easing=FastOutSlowInEasing),RepeatMode.Reverse),
+        label="pulse")
+    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.radialGradient(
+        listOf(Color(0xff062337),Color(0xff010713)))),contentAlignment=Alignment.Center) {
+        val size=minOf(maxWidth,maxHeight,660.dp)*.68f
+        Reactor(Modifier.size(size).semantics {
+            contentDescription="Open conversation, memories and voice controls"
+        }.clickable(onClick=open).graphicsLayer {
+            scaleX=beat.value
+            scaleY=beat.value
+        },level=level,speaking=speaking,blank=true)
     }
 }

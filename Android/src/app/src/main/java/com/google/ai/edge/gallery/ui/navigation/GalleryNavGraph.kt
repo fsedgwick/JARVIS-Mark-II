@@ -92,6 +92,9 @@ import com.google.ai.edge.gallery.ui.common.OnAppBackgroundedEffect
 import com.google.ai.edge.gallery.ui.common.chat.ModelDownloadStatusInfoPanel
 import com.google.ai.edge.gallery.ui.common.tos.TosViewModel
 import com.google.ai.edge.gallery.ui.home.HomeScreen
+import com.google.ai.edge.gallery.ui.home.Page
+import com.google.ai.edge.gallery.ui.home.LocalLauncher
+import com.google.ai.edge.gallery.ui.home.LauncherSession
 import com.google.ai.edge.gallery.ui.modelmanager.GlobalModelManager
 import com.google.ai.edge.gallery.ui.modelmanager.MODEL_ALLOWLIST_TEST_FILE_PATH
 import com.google.ai.edge.gallery.ui.modelmanager.ModelManager
@@ -176,7 +179,6 @@ fun GalleryNavHost(
 ) {
   val lifecycleOwner = LocalLifecycleOwner.current
   var pickedTask by remember { mutableStateOf<Task?>(null) }
-  var enableHomeScreenAnimation by remember { mutableStateOf(true) }
   var enableModelListAnimation by remember { mutableStateOf(true) }
   // The section the model selection screen expands when a task sends the user back to it.
   var modelSelectionTargetToExpand by remember { mutableStateOf<ModelSelectionTarget?>(null) }
@@ -208,6 +210,40 @@ fun GalleryNavHost(
   // Don't keep playing a voice preview after the app leaves the foreground.
   OnAppBackgroundedEffect { modelManagerViewModel.stopActiveVoicePreview() }
 
+  var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Page.CHAT) }
+  fun launchTask(task:Task) {
+    pickedTask = task
+    enableModelListAnimation = true
+
+    val currentState = modelManagerViewModel.uiState.value
+
+    val jarvisModel = task.models.firstOrNull { model ->
+      model.name.equals("Gemma-4-E2B-it", ignoreCase = true) &&
+        currentState.modelDownloadStatus[model.name]?.status ==
+          ModelDownloadStatusType.SUCCEEDED
+    }
+
+    if (
+      task.id == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
+      jarvisModel != null
+    ) {
+      modelManagerViewModel.selectModel(jarvisModel)
+
+      navController.navigate(
+        modelRoute(task.id, jarvisModel.name)
+      )
+    } else {
+      navController.navigate(ROUTE_MODEL_LIST)
+    }
+
+    firebaseAnalytics?.logEvent(
+      GalleryEvent.CAPABILITY_SELECT.id,
+      Bundle().apply {
+        putString("capability_name", task.id)
+      },
+    )
+  }
+
   NavHost(
     navController = navController,
     startDestination = ROUTE_HOMESCREEN,
@@ -219,39 +255,14 @@ fun GalleryNavHost(
       HomeScreen(
         modelManagerViewModel = modelManagerViewModel,
         tosViewModel = tosViewModel,
-        enableAnimation = enableHomeScreenAnimation,
-navigateToTaskScreen = { task ->
-  pickedTask = task
-  enableModelListAnimation = true
-
-  val currentState = modelManagerViewModel.uiState.value
-
-  val jarvisModel = task.models.firstOrNull { model ->
-    model.name.equals("Gemma-4-E2B-it", ignoreCase = true) &&
-      currentState.modelDownloadStatus[model.name]?.status ==
-        ModelDownloadStatusType.SUCCEEDED
-  }
-
-  if (
-    task.id == com.google.ai.edge.gallery.data.BuiltInTaskId.LLM_CHAT &&
-    jarvisModel != null
-  ) {
-    modelManagerViewModel.selectModel(jarvisModel)
-
-    navController.navigate(
-      modelRoute(task.id, jarvisModel.name)
-    )
-  } else {
-    navController.navigate(ROUTE_MODEL_LIST)
-  }
-
-  firebaseAnalytics?.logEvent(
-    GalleryEvent.CAPABILITY_SELECT.id,
-    Bundle().apply {
-      putString("capability_name", task.id)
-    },
-  )
-},
+        navigateToTaskScreen = ::launchTask,
+        openApp = { destination ->
+          val task=modelManagerViewModel.uiState.value.tasks.firstOrNull { it.id=="llm_chat" }
+          if(task!=null) {
+            page=destination
+            launchTask(task)
+          }
+        },
         onModelsClicked = { navController.navigate(ROUTE_MODEL_MANAGER) },
         onNotificationsClicked = { navController.navigate(ROUTE_NOTIFICATIONS) },
         modifier = modifier,
@@ -299,7 +310,6 @@ navigateToTaskScreen = { task ->
             modelManagerViewModel = modelManagerViewModel,
             enableAnimation = enableModelListAnimation,
             navigateUp = {
-              enableHomeScreenAnimation = false
               navController.navigateUp()
             },
             onLaunch = { model ->
@@ -326,7 +336,6 @@ navigateToTaskScreen = { task ->
               navController.navigate("$ROUTE_BENCHMARK/${model.name}")
             },
             navigateUp = {
-              enableHomeScreenAnimation = false
               navController.navigateUp()
             },
           )
@@ -389,17 +398,30 @@ navigateToTaskScreen = { task ->
 
           if (customTask != null) {
             if (isLegacyTasks(customTask.task.id)) {
-              customTask.MainScreen(
-                data =
-                  CustomTaskDataForBuiltinTask(
-                    modelManagerViewModel = modelManagerViewModel,
-                    onNavUp = {
-                      enableModelListAnimation = false
-                      navController.navigateUp()
-                    },
-                    initialQuery = queryParam,
-                  )
-              )
+              val launcher=if(taskId=="llm_chat") LauncherSession(page,{ page=it }) {
+                HomeScreen(
+                  modelManagerViewModel=modelManagerViewModel,
+                  tosViewModel=tosViewModel,
+                  hosted=true,
+                  openApp={ page=it },
+                  navigateToTaskScreen=::launchTask,
+                  onModelsClicked={ navController.navigate(ROUTE_MODEL_MANAGER) },
+                  onNotificationsClicked={ navController.navigate(ROUTE_NOTIFICATIONS) },
+                )
+              } else null
+              androidx.compose.runtime.CompositionLocalProvider(LocalLauncher provides launcher) {
+                customTask.MainScreen(
+                  data =
+                    CustomTaskDataForBuiltinTask(
+                      modelManagerViewModel = modelManagerViewModel,
+                      onNavUp = {
+                        enableModelListAnimation = false
+                        navController.navigateUp()
+                      },
+                      initialQuery = queryParam,
+                    )
+                )
+              }
             } else {
               var disableAppBarControls by remember { mutableStateOf(false) }
               var disableAppBarActions by remember { mutableStateOf(false) }
@@ -581,7 +603,6 @@ navigateToTaskScreen = { task ->
         entry = entry,
         supplementaryModelsViewModel = hiltViewModel(),
         navigateUp = {
-          enableHomeScreenAnimation = false
           navController.navigateUp()
         },
         onModelSelected = { task, model ->

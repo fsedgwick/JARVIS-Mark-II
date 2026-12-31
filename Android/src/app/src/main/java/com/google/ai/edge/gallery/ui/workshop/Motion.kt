@@ -89,7 +89,7 @@ internal fun Project.joint(action: WorkshopAction): Pair<Project,String> {
         else -> listOf("Elbow")
     }
     val candidates=parts.filter { it.role() in root }
-    val pivot=candidates.firstOrNull { it.group()==current?.group() } ?: candidates.singleOrNull()
+    val pivot=candidates.firstOrNull { it==current } ?: candidates.firstOrNull { it.group()==current?.group() } ?: candidates.singleOrNull()
         ?: return this to if (candidates.isEmpty()) "Add the assembly first." else "Select the assembly first."
     val group=parts.filter { it.group()==pivot.group() }
     val angle=action.amount
@@ -120,7 +120,8 @@ internal fun Project.joint(action: WorkshopAction): Pair<Project,String> {
             val local=Rotation(0f,-yaw,0f)
             val tilt=Rotation(0f,yaw,delta)
             copy(parts=parts.map { p ->
-                if (p !in group || p.role() !in armNames.drop(3)) p
+                if (p !in group || (p.role() !in armNames.drop(3) &&
+                    chain(p.name).none { it.parent==pivot.name } && p!=pivot)) p
                 else p.around(pivot,local).around(pivot,tilt).copy(rz=p.rz+delta)
             })
         }
@@ -129,7 +130,10 @@ internal fun Project.joint(action: WorkshopAction): Pair<Project,String> {
                 ?: return this to "The base is missing."
             val rotation=Rotation(0f,angle,0f)
             copy(parts=parts.map { p ->
-                if (p !in group || (verb=="drive" && p==base)) p
+                if (p !in group || (verb=="drive" && p==base) ||
+                    (pivot.kit.startsWith("Powered#") && chain(p.name).none { link ->
+                        group.any { it.shape=="Stepper" && it.name==link.parent }
+                    })) p
                 else p.around(base,rotation).copy(ry=p.ry+angle)
             })
         }

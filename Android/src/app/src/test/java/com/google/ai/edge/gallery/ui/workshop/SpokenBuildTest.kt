@@ -31,7 +31,8 @@ class SpokenBuildTest {
     @Test fun openingAndBuildingTogether() = runBlocking {
         val state=bench(this)
         state.command("Open workshop and build a robotic arm",true)
-        assertEquals(arm().size,state.project.parts.size)
+        assertTrue(state.project.parts.map { it.name }.containsAll(arm().map { it.name }))
+        assertTrue(state.project.parts.any { it.shape=="Servo" })
         state.command("Add two wheels",true)
         assertEquals(2,state.project.parts.count { it.shape=="Wheel" })
         state.command("Ad a try angle",true)

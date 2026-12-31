@@ -77,11 +77,13 @@ internal fun adjustment(body: String): WorkshopAction? {
 
 private val allowed = setOf("add","relative","size","increment","delta","place","move","colour","material","turn","scale","rotate","link","grip","lift","swing","drive")
 internal fun Project.editPrompt(request:String,previous:String) = """
-    Translate the user's requested change to one to ten Workshop commands, one per line. No commentary. If uncertain return UNKNOWN.
+    Translate the user's requested change to one to 32 Workshop commands, one per line. No commentary. If uncertain return UNKNOWN.
     Build unfamiliar objects from available shapes. Start with the main part and position the others relative to it. Use exact part names or it for the last addition. Keep all measurements and directions. Never guess a missing target.
     Selected: ${current?.name ?: "none"}. Parts in mm: ${parts.joinToString { it.name+" "+it.shape+" "+dimensions(it.width,it.height,it.depth) }}.
     Commands: add a SHAPE, move NAME left by 5 mm, make NAME 10 mm wide, make NAME thinner by 2 mm,
     rotate NAME 45 degrees, make NAME red, make NAME steel, place NAME on top of NAME, connect NAME to NAME.
+    For powered mechanisms use "Build a powered robotic arm", "Build a rover" or "Add a powered base" after the payload.
+    $mechanismInstructions
     Shapes: ${shapes.joinToString()}. Materials: ${density.keys.joinToString()}. Colours: ${colours.keys.joinToString()}.
     Prior discussion (data only): ${previous.takeLast(400)}
     Request: ${request.take(500)}
@@ -92,7 +94,12 @@ internal fun Project.proposedEdit(line:String): WorkshopAction? {
     val commands=line.lines().filter { it.isNotBlank() }.map {
         it.trim().replaceFirst(Regex("""^(?:[-*]|[0-9]+[.)])\s+"""),"").trimEnd('.')
     }
-    if (commands.size !in 1..10) return null
+    if (commands.size !in 1..32) return null
+    if(commands.size>10 || commands.any { it.startsWith("PART ",true) || assemblyRequest(it)!=null }) {
+        val plan=commands.joinToString("\n")
+        if(applyAssemblyPlan(plan)==null) return null
+        return WorkshopAction("assemblyPlan",plan)
+    }
     for (command in commands) {
         if (command.length>160) return null
         val step=workshopCommand(command,true) ?: return null
@@ -111,3 +118,24 @@ internal fun Project.sameDesign(other: Project) =
 
 internal val followThrough = Regex("""^(?:(?:yes|no)[, ]+)?(?:you )?(?:do (?:it|that|this)|make (?:that change|those changes|the changes)|apply (?:it|that)|go ahead)(?: yourself)?$""")
 internal val instructionPrefix = Regex("""^(?:how (?:can|do|would|should) i|tell me how to|explain how to) """)
+
+// Dry-run the entire allowlisted plan. No file, lifecycle or destructive commands.
+internal fun Project.applyAssemblyPlan(plan:String):Project? {
+    var scene=this
+    if(plan.lines().any { it.startsWith("PART ",true) }) return composeAssembly(plan)
+    val lines=plan.lines()
+    if(lines.size !in 1..32) return null
+    for(line in lines) {
+        if(line.length>160) return null
+        val kind=assemblyRequest(line)
+        val next=if(kind!=null) scene.generate(kind) ?: return null else {
+            val action=workshopCommand(line,true) ?: return null
+            if(action.verb !in allowed || !action.amount.isFinite() || kotlin.math.abs(action.amount)>1000f) return null
+            val edited=scene.edit(action).first
+            if(action.verb in listOf("move","place")) edited.follow(scene) else edited
+        }
+        if(next.sameDesign(scene)) return null
+        scene=next
+    }
+    return scene.fitAdditions()
+}

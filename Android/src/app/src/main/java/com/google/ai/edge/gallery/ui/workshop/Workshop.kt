@@ -53,6 +53,7 @@ internal class WorkshopState(
     var level by mutableFloatStateOf(0f)
     var focused by mutableStateOf(false)
     var wireframe by mutableStateOf(true)
+    var spreadAmount by mutableFloatStateOf(1f)
     var explode by mutableStateOf(false)
     var tool by mutableStateOf("Add")
     var transition by mutableStateOf<Transition?>(null)
@@ -224,8 +225,11 @@ internal class WorkshopState(
         building=true
         message="Building from ${dialogue.size} recent chat messages…"
         planning=scope.launch {
+            val lastDesign=dialogue.lastOrNull { it.startsWith("User: ") }?.removePrefix("User: ")
+            val known=lastDesign?.let { assemblyRequest(it) }
             val output = try {
-                if (dialogue.isEmpty()) "" else withTimeoutOrNull(60000) { plan(dialogue) }.orEmpty()
+                if(known!=null && known!="stage") requireNotNull(lastDesign)
+                else if (dialogue.isEmpty()) "" else withTimeoutOrNull(60000) { plan(dialogue) }.orEmpty()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ""
@@ -236,6 +240,8 @@ internal class WorkshopState(
             if (!snapshot.sameDesign(project) || title!=name || saving) return@launch report("The project changed. Please try again.",voice)
             val (result, skipped) = draftFrom(output.lines())
             val fallback=result.parts.isEmpty()
+            if(fallback && output.lines().any { it.trim().startsWith("PART ",true) })
+                return@launch report("I couldn't fit or connect the full design. Nothing changed. Try fewer components.",voice)
             val local=if (fallback && !output.trim().equals("NONE",true)) describedAssembly(dialogue) else null
             val next=local ?: if (fallback && !output.trim().equals("NONE",true)) draftFrom(suggestedParts(dialogue)).first else result
             if (next.parts.isEmpty()) return@launch report("I need a starting shape. Try saying add a cylinder.",voice)
@@ -300,6 +306,13 @@ internal class WorkshopState(
             Regex("(?i) (?:to|into|in|on) (?:(?:my|this|the|our|the current) )?(?:project|design|model|workshop|workspace|workbench|scene)(?: please)?$"), ""
         ) else command
         val body=requestBody(cleaned)
+        if(unlocked() && !building && !saving && confirm==null) assemblyRequest(body)?.let { kind ->
+            if(visible || kind!="stage") {
+                lastRequest=text.take(500)
+                act(WorkshopAction("generate",kind),voice=voice)
+                return true
+            }
+        }
         if(unlocked() && !building && !saving && confirm==null) presentationCommand(body)?.let {
             lastRequest=text.take(500)
             act(it,voice=voice)
@@ -307,6 +320,18 @@ internal class WorkshopState(
         }
         if (visible && unlocked() && confirm==null && !building && !saving) {
             val view=body.removePrefix("show ").removePrefix("the ").removeSuffix(" view")
+            val percent=Regex("""expand(?: the model| it)?(?: to)? ([0-9]{1,3}) *(?:percent|%)""")
+                .matchEntire(view)?.groupValues?.get(1)?.toIntOrNull()
+            if(percent!=null) {
+                if(project.parts.size<2 || percent !in 10..100) report("Use 10 to 100 percent with at least two parts.",voice)
+                else {
+                    running=false
+                    spreadAmount=percent/100f
+                    explode=true
+                    report("Expanded to $percent percent.",voice)
+                }
+                return true
+            }
             val status=when(view) {
                 "wireframe","wire frame" -> { wireframe=true; "Wireframe view." }
                 "solid" -> { wireframe=false; "Solid view." }
@@ -318,11 +343,13 @@ internal class WorkshopState(
                     "Full screen."
                 }
                 "controls","exit full screen","exit fullscreen","restore controls" -> { focused=false; "Controls restored." }
+                "expand","expand mode","enter expand mode","turn on expand mode","expand the model","expand it","expand this model",
                 "separate all the components","separate the parts","separate everything","explode","exploded","explode the model" -> {
+                    spreadAmount=1f
                     explode=project.parts.size>1
                     if(explode) { running=false; "Exploded view." } else "Add at least two parts first."
                 }
-                "assemble","assembled","reassemble","reassemble everything" -> { explode=false; "Assembled view." }
+                "collapse","collapse the model","exit expand mode","collapse it","assemble","assembled","reassemble","reassemble everything" -> { explode=false; "Assembled view." }
                 "arm controls","motion controls" -> { tool="Motion"; "Motion controls." }
                 "front","top","side","3d" -> {
                     setCamera(view)
@@ -463,6 +490,24 @@ internal class WorkshopState(
         if (action.verb!="reverse") running=false
         if (action.verb in listOf("close","new","open")) endSession()
         when (action.verb) {
+            "assemblyPlan" -> {
+                val next=p.applyAssemblyPlan(value) ?: return report("I couldn't apply the full plan. Nothing changed.",voice)
+                previous=p
+                project=next
+                tool="Parts"
+                report("Applied the plan. Your design has ${next.parts.size} parts.",voice)
+            }
+            "generate" -> {
+                if(value=="stage" && p.parts.isEmpty()) return report("Build a model before adding a powered base.",voice)
+                val next=p.generate(value) ?: return report("Not enough room. Keep the build within 32 parts and the bench limits.",voice)
+                previous=p
+                project=next
+                val powered=next.parts.drop(p.parts.size).any { it.shape=="Battery" }
+                tool=if(value=="arm") "Motion" else if(powered) "Power" else "Parts"
+                if(voice) guided=true
+                val note=if(powered) " Check example ratings under Power." else ""
+                report("Added ${next.parts.size-p.parts.size} linked parts.$note",voice)
+            }
             "inspect" -> {
                 val index=p.locate(value)
                 if(index<0) return report("Which part should I highlight?",voice)
@@ -763,6 +808,11 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
                 colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White))
         }
         if(tab=="Add") {
+            if(query.isBlank()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                StudioKey("Powered arm") { state.act(WorkshopAction("generate","arm")) }
+                StudioKey("Rover") { state.act(WorkshopAction("generate","rover")) }
+                if(p.parts.isNotEmpty()) StudioKey("Powered base") { state.act(WorkshopAction("generate","stage")) }
+            }
             val results=remember(query) { searchParts(query) }
             val grid=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
             LaunchedEffect(query) { grid.scrollToItem(0) }
@@ -871,7 +921,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
     }
     val inspect=state.explode && !state.running && state.project.parts.size>1
     val separation by androidx.compose.animation.core.animateFloatAsState(
-        if(inspect) 1f else 0f,androidx.compose.animation.core.tween(410),label="Separate components")
+        if(inspect) state.spreadAmount else 0f,androidx.compose.animation.core.tween(410),label="Separate components")
     val separating=separation>0f && !state.running && state.project.parts.size>1
     val p = if(separating) {
         val spread=remember(state.project) { Transition(state.project,state.project.exploded(),WorkshopAction("expand")) }
@@ -1058,12 +1108,14 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             }
             drawCircle(cyan.copy(alpha = .14f), size.minDimension*.41f, style = Stroke(1.dp.toPx()))
             // Show the selected supply as a cable pair behind the device housings.
-            for (device in preview.parts.filter { it.shape=="LED" || it.shape in electricalDrives }) {
+            if(!separating) for (device in preview.parts.filter { it.shape=="LED" || it.shape in electricalDrives }) {
                 val supply = preview.parts.find { it.shape=="Battery" && it.name==device.ratings.source } ?: continue
                 val camera=Rotation(0f,p.yaw,0f)
                 val tilt=Rotation(p.pitch,0f,0f)
                 fun terminal(part: Part): Offset {
-                    val v=camera.apply(part.x,part.y,part.z)
+                    val point=if(time==null) Vertex(part.x,part.y,part.z) else preview.transforms(part.name,time)
+                        .fold(Vertex(part.x,part.y,part.z)) { v,transform -> transform(v) }
+                    val v=camera.apply(point.x,point.y,point.z)
                     return center+Offset(v.x,-tilt.apply(v.x,v.y,v.z).y)*scale
                 }
                 val a=terminal(supply)
@@ -1173,11 +1225,11 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             }
         }
         if (p.parts.isEmpty()) {
-            TextButton(onClick = { state.act(WorkshopAction("add","Arm")) }, modifier = Modifier.align(Alignment.Center)) {
+            TextButton(onClick = { state.act(WorkshopAction("generate","arm")) }, modifier = Modifier.align(Alignment.Center)) {
                 Text("+  Build a robotic arm", color = cyan)
             }
         }
-        Text(if(inspect) "EXPLODED   /   Tap a part to edit in place" else if (overBin) "Release to remove" else if (dragging) when {
+        Text(if(inspect) "EXPANDED   /   Tap a part to edit in place" else if (overBin) "Release to remove" else if (dragging) when {
             alignment?.dock!=null -> "Snap • ${alignment?.dock}"
             alignment?.alignedX==true || alignment?.alignedY==true -> "Centre aligned"
             else -> "Drop in bin to remove"

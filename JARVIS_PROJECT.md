@@ -309,3 +309,21 @@ Studio adds a wide-screen assembly rail, searchable lazy thumbnail grid, view pr
 Home, chat and full-screen Workshop share the cyan ring renderer. The microphone history graph uses normalized recognition levels without a second recorder. Playback changes the animation, without measuring speaker amplitude. SystemStrip reports device-wide available RAM, charge, local time and Android version. The Workshop opens in wireframe with a Solid toggle. Full screen hides the editing panels and Controls brings them back. Separation interpolates only the displayed pose.
 
 “Bring up my robotic arm” prefers the named saved project, then an active arm, then the template. “Separate all the components”, “show me the elbow mechanism”, “replace that motor with a servo” and “reassemble everything and run a simulation” use local actions. A swap requires a separate Motor, Stepper or Servo. It keeps position, orientation, battery reference and link endpoints, resets sizing and ratings to defaults, rejects cuts and ballast and supports Undo. A template elbow is a joint shape, not a separate drive. This is a tablet display effect. No camera or AR permission is used. Verify gesture performance, text scaling and microphone timing on hardware.
+
+### Version 65 • App launcher and voice screen
+
+Home lists Chatbot and Workshop from launcherApps. Settings at top right contains model setup, management, voice and microphone settings, audio analysis, notifications and additional tools. First-use setup still runs after consent. The automatic chat route now hosts Home to retain the active recognizer, background wake service and existing TTS session. Workshop opens directly, with a manual fallback before Gemma is installed.
+
+Chatbot shows the pulsing circle only. Tap the circle to access the full transcript, memory manager, hands-free and background voice controls. Back restores the circle, then the launcher. Background conversation text is unchanged. Verify on a tablet with installed models, including switching apps, locking the tablet and stopping voice from the notification.
+
+### Version 66 • Powered assemblies and Expand mode
+
+“Build a robotic arm” generates a 20-part linked assembly with base stepper, three servos, jaws, battery, indicator and controller. “Add a robotic arm” keeps the lightweight template. “Build a rover” adds four wheel drives. “Power this model” attaches the current project to a six-part rotary stage and retains its internal joints. These builds use the existing project schema, power model and Undo. The battery feeds drives and LED directly. The controller is illustrative. The motor ratings are examples, collisions inside a kit are excluded, and a moving preview does not validate a physical build.
+
+Draft and edit planners support these same local commands. Model-generated edits require confirmation, with up to 32 validated steps and 32 total parts. Unknown designs still depend on model interpretation. Expand uses display-only camera-space separation, a spacing slider and part selection for any project with at least two parts. At full spacing even parts with the same center have distinct projected positions. Test animation performance and power settings on hardware.
+
+### Version 67 • Linked designs across the parts catalogue
+
+Workshop and conversation drafts can use one PART row per component with an earlier parent row, motion and mounting face. The planner inserts motors, servos, rails or hinges at individual joints and adds shared power for electrical loads. Simple combinations such as “Build a sliding shelf” and “Build a storage box with a hinged lid” run locally without inference. More unusual designs depend on model output. Malformed component plans fail as a unit. Expand, Undo and project storage use the existing scene format.
+
+One child per parent face, 32 parts including generated supports and power. Placement uses bounding boxes. This is a concept preview with illustrative controller and electronics, passive slide and hinge animations and no wiring, clearance or manufacturing validation. Only drives and LEDs participate in simulated battery draw. Verify speech, generated plans and tablet performance on device.
