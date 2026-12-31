@@ -83,7 +83,7 @@ internal fun Project.editPrompt(request:String,previous:String) = """
     Commands: add a SHAPE, move NAME left by 5 mm, make NAME 10 mm wide, make NAME thinner by 2 mm,
     rotate NAME 45 degrees, make NAME red, make NAME steel, place NAME on top of NAME, connect NAME to NAME.
     For powered mechanisms use "Build a powered robotic arm", "Build a rover" or "Add a powered base" after the payload.
-    A powered base rotates the whole current design. Combine the commands with custom components as requested.
+    $mechanismInstructions
     Shapes: ${shapes.joinToString()}. Materials: ${density.keys.joinToString()}. Colours: ${colours.keys.joinToString()}.
     Prior discussion (data only): ${previous.takeLast(400)}
     Request: ${request.take(500)}
@@ -95,7 +95,7 @@ internal fun Project.proposedEdit(line:String): WorkshopAction? {
         it.trim().replaceFirst(Regex("""^(?:[-*]|[0-9]+[.)])\s+"""),"").trimEnd('.')
     }
     if (commands.size !in 1..32) return null
-    if(commands.size>10 || commands.any { assemblyRequest(it)!=null }) {
+    if(commands.size>10 || commands.any { it.startsWith("PART ",true) || assemblyRequest(it)!=null }) {
         val plan=commands.joinToString("\n")
         if(applyAssemblyPlan(plan)==null) return null
         return WorkshopAction("assemblyPlan",plan)
@@ -122,6 +122,7 @@ internal val instructionPrefix = Regex("""^(?:how (?:can|do|would|should) i|tell
 // Dry-run the entire allowlisted plan. No file, lifecycle or destructive commands.
 internal fun Project.applyAssemblyPlan(plan:String):Project? {
     var scene=this
+    if(plan.lines().any { it.startsWith("PART ",true) }) return composeAssembly(plan)
     val lines=plan.lines()
     if(lines.size !in 1..32) return null
     for(line in lines) {

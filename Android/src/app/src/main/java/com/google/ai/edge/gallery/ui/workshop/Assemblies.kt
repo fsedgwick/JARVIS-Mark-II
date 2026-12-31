@@ -3,7 +3,7 @@ package com.google.ai.edge.gallery.ui.workshop
 import kotlin.math.abs
 
 // A build is assembled off-scene and appended in one undoable operation.
-private class Assembly {
+internal class Assembly {
     val parts=mutableListOf<Part>()
     val links=mutableListOf<Link>()
     fun put(p:Part,parent:String="",speed:Float=0f) {
@@ -104,6 +104,7 @@ internal fun Project.appendAssembly(scene:Project,offset:Float):Project? {
 }
 
 internal fun Project.generate(kind:String):Project? {
+    if(kind.startsWith("PART ",true)) return composeAssembly(kind)
     if(kind=="stage") return onStage()?.fitAdditions()
     val scene=when(kind) {
         "arm" -> poweredArm()
@@ -118,7 +119,7 @@ internal fun Project.generate(kind:String):Project? {
     return appendBeside(scene)
 }
 
-private fun Project.appendBeside(scene:Project):Project? {
+internal fun Project.appendBeside(scene:Project):Project? {
     val offset=if(parts.isEmpty()) 0f else parts.maxOf { it.x+it.envelope().width/2 }+.22f-
         scene.parts.minOf { it.x-it.envelope().width/2 }
     return appendAssembly(scene,offset)?.fitAdditions()
@@ -132,6 +133,7 @@ internal fun assemblyRequest(text:String):String? {
         "add a rotating base","put this on a turntable","add a powered turntable")) return "stage"
     val spec=buildRequest.matchEntire(body)?.groupValues?.get(1) ?: return null
     if(Regex("""\b(?:no|not|without|remove|delete|simple|basic|instead|don't)\b""").containsMatchIn(spec)) return null
+    mechanismRequest(spec)?.let { return it }
     // Send custom accessories, measurements and multi-step instructions to the planner.
     val base=spec.substringBefore(" with ").substringBefore(" including ").substringBefore(" that has ")
     val extras=spec.removePrefix(base)

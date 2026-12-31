@@ -240,6 +240,8 @@ internal class WorkshopState(
             if (!snapshot.sameDesign(project) || title!=name || saving) return@launch report("The project changed. Please try again.",voice)
             val (result, skipped) = draftFrom(output.lines())
             val fallback=result.parts.isEmpty()
+            if(fallback && output.lines().any { it.trim().startsWith("PART ",true) })
+                return@launch report("I couldn't fit or connect the full design. Nothing changed. Try fewer components.",voice)
             val local=if (fallback && !output.trim().equals("NONE",true)) describedAssembly(dialogue) else null
             val next=local ?: if (fallback && !output.trim().equals("NONE",true)) draftFrom(suggestedParts(dialogue)).first else result
             if (next.parts.isEmpty()) return@launch report("I need a starting shape. Try saying add a cylinder.",voice)
@@ -500,9 +502,11 @@ internal class WorkshopState(
                 val next=p.generate(value) ?: return report("Not enough room. Keep the build within 32 parts and the bench limits.",voice)
                 previous=p
                 project=next
-                tool=if(value=="arm") "Motion" else "Power"
+                val powered=next.parts.drop(p.parts.size).any { it.shape=="Battery" }
+                tool=if(value=="arm") "Motion" else if(powered) "Power" else "Parts"
                 if(voice) guided=true
-                report("Added ${next.parts.size-p.parts.size} parts with battery power. Check example ratings under Power.",voice)
+                val note=if(powered) " Check example ratings under Power." else ""
+                report("Added ${next.parts.size-p.parts.size} linked parts.$note",voice)
             }
             "inspect" -> {
                 val index=p.locate(value)
