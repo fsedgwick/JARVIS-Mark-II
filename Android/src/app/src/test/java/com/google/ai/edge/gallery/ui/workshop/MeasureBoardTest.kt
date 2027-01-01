@@ -77,4 +77,42 @@ class MeasureBoardTest {
             assertEquals(saved,library.read().getValue("Renamed"))
         } finally { file.delete() }
     }
+    @Test fun cylinderSnapsInsideLargerAssemblyAndReleases() {
+        val scene=Project(listOf(Part("Cylinder","Cylinder",height=2f),Part("Post",x=3f,height=6f)),yaw=0f,pitch=0f)
+        val plane=MeasurePlane("Front",scene.faces())
+        val (a,b)=plane.local(plane.bounds(0,"Cylinder"))
+        val x=(a.x+b.x)/2f
+        val top=plane.snap(Offset(x,a.y+.03f),.05f)
+        assertEquals(a.y,top.y,.001f)
+        val bottom=plane.snap(Offset(x+.02f,b.y-.03f),.05f,top)
+        assertEquals(x,bottom.x,.001f)
+        assertEquals(b.y,bottom.y,.001f)
+        assertEquals(b.y+.2f,plane.snap(Offset(x,b.y+.2f),.05f,top).y,.001f)
+    }
+
+    @Test fun editedStylePositionAndDeletionRoundTrip() {
+        val plane=MeasurePlane("Front",model.copy(yaw=0f,pitch=0f).faces())
+        val original=plane.bounds(0,"Test")
+        val key=LineKey("Pair",0)
+        val first=BoardLine(key,original,plane.local(original))
+        assertEquals(0f,first.distance((first.segment.first+first.segment.second)/2f),.001f)
+        val segment=Offset(.2f,.3f) to Offset(1.4f,.8f)
+        val edited=plane.reposition(original,segment).copy(metric=Metric.CM,ink=LineInk.Pink,bold=true)
+        assertEquals(original.start.z,edited.start.z,0f)
+        assertEquals(0f,(plane.local(edited).second-segment.second).getDistance(),.001f)
+        val file=java.io.File.createTempFile("lines",".json")
+        try {
+            file.writeText("{}")
+            val library=ProjectLibrary(file)
+            val before=model.copy(measurements=listOf(LineGroup("Pair","Front",listOf(original,original))))
+            library.save("Model",before)
+            library.updateLines("Model",before,before.measurements.editLine(key,edited))
+            val after=library.read().getValue("Model")
+            assertEquals(listOf(edited,original),after.measurements.single().lines)
+            assertThrows(IllegalStateException::class.java) { library.updateLines("Model",before,emptyList()) }
+            val one=after.measurements.editLine(key,null)
+            assertEquals(listOf(original),one.single().lines)
+            assertTrue(one.editLine(key,null).isEmpty())
+        } finally { file.delete() }
+    }
 }

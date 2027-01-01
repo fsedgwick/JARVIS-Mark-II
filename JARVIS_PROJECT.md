@@ -375,3 +375,9 @@ Choose Move to drag a whole project with one finger. Two fingers pan and pinch i
 The launcher scrolls in two columns. In Measure mode, tap parts to toggle yellow selection and projected bounds, or drag multiple lines. Save beside Home names the current plane’s draft as a group. Each view retains its draft until leaving the board or changing projects. Saved group buttons show or hide their measurements and switch views. Clear affects only unsaved marks in that view.
 
 Groups live in the project JSON with an empty default for older designs. Each line stores world coordinates in its part’s centre plane or the assembly centre plane for freehand marks. Saved Lines in Workshop projects these snapshots through the camera for the assembled model. Measurements do not automatically follow later geometry edits or animated parts. The board checks the stored project before appending measurements.
+
+### Version 77 • Line editing and part snapping
+
+On the measuring board, Edit Lines lists every saved line in the open project and switches to its view. The square cursor selects saved and draft lines. Drag the middle to move, drag either end ring to resize, use the colour, bold and side metric controls, or delete. Save edits commits saved-line changes together. Discard edits restores the previous groups. Draft lines still need a named Save. Deleting a group's last line removes the group on save.
+
+Endpoint snapping uses projected bounds of each part and straight-axis alignment within 9 dp. Continuing past that range releases the snap. This is a projected extent guide, not contour tracing. Appearance and per-line unit overrides persist in the existing project JSON with defaults for older lines and render in Workshop. Check touch targets and multi-finger switching on the Galaxy tablet.

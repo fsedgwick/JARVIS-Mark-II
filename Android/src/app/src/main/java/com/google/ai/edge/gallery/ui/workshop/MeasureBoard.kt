@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -88,7 +90,8 @@ private fun BoardButton(label: String, active: Boolean=false, click: ()->Unit) {
 
 @Composable
 internal fun MeasureBoard(close: ()->Unit) {
-    val directory = LocalContext.current.noBackupFilesDir
+    val boardContext=LocalContext.current
+    val directory = boardContext.noBackupFilesDir
     var picker by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Pair<String,Project>?>(null) }
     var unit by remember { mutableStateOf(Metric.MM) }
@@ -119,9 +122,47 @@ internal fun MeasureBoard(close: ()->Unit) {
     val pending=remember(plane,picked,drawn) {
         if(plane==null) emptyList() else drawn+picked.map { plane.bounds(it,selected!!.second.parts[it].name) }
     }
-    val displayed=remember(groups,hidden,plane,pending,view) {
-        if(plane==null) emptyList() else (groups.filter { it.plane==view && it.name !in hidden }
-            .flatMap { it.lines }+pending).map(plane::local)
+    var cursor by remember(selected) { mutableStateOf(false) }
+    var listing by remember { mutableStateOf(false) }
+    var active by remember(selected) { mutableStateOf<LineKey?>(null) }
+    var baseline by remember { mutableStateOf(emptyList<LineGroup>()) }
+    val changed=baseline!=groups
+    val lines=remember(groups,hidden,plane,pending,view) {
+        if(plane==null) emptyList() else groups.filter { it.plane==view && it.name !in hidden }
+            .flatMap { group -> group.lines.mapIndexed { i,line ->
+                BoardLine(LineKey(group.name,i),line,plane.local(line))
+            } } + pending.mapIndexed { i,line -> BoardLine(LineKey(null,i),line,plane.local(line)) }
+    }
+    val latest by rememberUpdatedState(lines)
+    val target=lines.find { it.key==active }
+    fun replace(key: LineKey, line: DimensionLine?) {
+        if(saving) return
+        if(key.group==null) {
+            val list=latest.filter { it.key.group==null }.map { it.data }.toMutableList()
+            if(line==null) list.removeAt(key.index) else list[key.index]=line
+            drawn=list
+            picked=emptySet()
+        } else groups=groups.editLine(key,line)
+        if(line==null) active=null
+    }
+    fun saveEdits() {
+        val entry=selected ?: return
+        val expected=entry.second.copy(measurements=baseline)
+        val changes=groups
+        saving=true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ProjectLibrary(File(directory,"workshop.json")).updateLines(entry.first,expected,changes)
+                }
+                baseline=changes
+                lineRevision.intValue++
+                android.widget.Toast.makeText(boardContext,"Lines saved",android.widget.Toast.LENGTH_SHORT).show()
+            } catch(e: CancellationException) { throw e }
+            catch(e: Exception) {
+                android.widget.Toast.makeText(boardContext,"Could not save edits. Reopen the project.",android.widget.Toast.LENGTH_LONG).show()
+            } finally { saving=false }
+        }
     }
     val fit = remember(faces,size) { fitBoard(faces.orEmpty(),size) }
     val paths = remember(fit,faces) {
@@ -140,20 +181,46 @@ internal fun MeasureBoard(close: ()->Unit) {
             }
         }
     }
-    Dialog(close,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+    var leaving by remember { mutableStateOf(false) }
+    fun leave() {
+        if(!saving) { if(changed) leaving=true else close() }
+    }
+    Dialog(::leave,properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Column(Modifier.fillMaxSize().background(navy).safeDrawingPadding().padding(12.dp),
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                BoardButton("Home",click=close)
+                Box(Modifier.size(48.dp).background(if(cursor) ice else Color(0xff0b2539),RoundedCornerShape(9.dp))
+                    .semantics { contentDescription="Select and edit lines" }
+                    .clickable { cursor=!cursor; moving=false; active=null },Alignment.Center) {
+                    Canvas(Modifier.size(26.dp)) {
+                        val w=this.size.width
+                        drawPath(Path().apply {
+                            moveTo(w*.1f,w*.05f)
+                            lineTo(w*.9f,w*.53f)
+                            lineTo(w*.58f,w*.59f)
+                            lineTo(w*.78f,w*.91f)
+                            lineTo(w*.61f,w)
+                            lineTo(w*.41f,w*.65f)
+                            lineTo(w*.2f,w*.9f)
+                            this.close()
+                        },if(cursor) navy else ice)
+                    }
+                }
                 Spacer(Modifier.width(6.dp))
-                BoardButton("Save",pending.isNotEmpty()) {
+                BoardButton("Home",click=::leave)
+                Spacer(Modifier.width(6.dp))
+                BoardButton(if(saving) "Saving…" else if(changed) "Save edits" else "Save",changed || pending.isNotEmpty()) {
+                    if(saving) return@BoardButton
+                    if(changed) { saveEdits(); return@BoardButton }
                     label=""
                     error=""
                     naming=true
                 }
+                Spacer(Modifier.width(6.dp))
+                BoardButton("Edit Lines",listing) { listing=true }
                 Text(selected?.first ?: "Online Measuring Tool",Modifier.weight(1f).padding(horizontal=12.dp),
                     color=Color.White,fontSize=19.sp,maxLines=2)
-                BoardButton("Projects",true) { picker=true }
+                BoardButton("Projects",true) { if(changed) leaving=true else if(!saving) picker=true }
             }
             Row(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f).fillMaxHeight().background(Brush.radialGradient(listOf(Color(0xff09334a),navy)))
@@ -165,20 +232,30 @@ internal fun MeasureBoard(close: ()->Unit) {
                             else -> "No geometry in this view"
                         },color=ice,modifier=Modifier.padding(20.dp))
                     } else {
-                        Canvas(Modifier.fillMaxSize().clipToBounds().pointerInput(fit,selected,view,moving) {
+                        Canvas(Modifier.fillMaxSize().clipToBounds().pointerInput(fit,selected,view,moving,cursor,plane,saving) {
                             awaitEachGesture {
                                 val down=awaitFirstDown()
                                 down.consume()
                                 val original=marks
                                 val location=camera.applyTo(fit)
                                 val hitPoint=(down.position-location.origin)/location.scale
-                                val start=camera.applyTo(fit).pick(down.position,8.dp.toPx())
+                                val tolerance=9.dp.toPx()/location.scale
+                                val start=plane.snap(hitPoint,tolerance)
+                                val hit=if(cursor) latest.asReversed().minByOrNull { it.distance(hitPoint) }
+                                    ?.takeIf { it.distance(hitPoint)<=16.dp.toPx()/location.scale } else null
+                                if(cursor) active=hit?.key
+                                val handle=hit?.let {
+                                    val first=(hitPoint-it.segment.first).getDistance()
+                                    val last=(hitPoint-it.segment.second).getDistance()
+                                    if(minOf(first,last)>14.dp.toPx()/location.scale) 0 else if(first<last) 1 else 2
+                                }
                                 var navigating=moving
                                 while (true) {
                                     val event=awaitPointerEvent()
                                     if (!navigating && event.changes.count { it.pressed } >= 2) {
                                         navigating=true
                                         marks=original
+                                        if(hit!=null) replace(hit.key,hit.data)
                                     }
                                     if (navigating) {
                                         val focus=event.calculateCentroid(useCurrent=false)
@@ -186,7 +263,20 @@ internal fun MeasureBoard(close: ()->Unit) {
                                             event.calculateZoom(),size,fit)
                                     } else {
                                         val change=event.changes.first { it.id==down.id }
-                                        val end=location.pick(change.position,8.dp.toPx())
+                                        val raw=(change.position-location.origin)/location.scale
+                                        if(cursor) {
+                                            if(hit!=null && (change.position-down.position).getDistance()>=viewConfiguration.touchSlop) {
+                                                val (a,b)=hit.segment
+                                                val delta=raw-hitPoint
+                                                val next=when(handle) {
+                                                    1 -> plane.snap(raw,tolerance,b) to b
+                                                    2 -> a to plane.snap(raw,tolerance,a)
+                                                    else -> (a+delta) to (b+delta)
+                                                }
+                                                if(next.first!=next.second) replace(hit.key,plane.reposition(hit.data,next))
+                                            }
+                                        } else {
+                                        val end=plane.snap(raw,tolerance,start)
                                         marks=start to end
                                         if(!change.pressed) {
                                             if((change.position-down.position).getDistance()<viewConfiguration.touchSlop) {
@@ -195,6 +285,7 @@ internal fun MeasureBoard(close: ()->Unit) {
                                                 }
                                             } else if(start!=end) drawn=drawn+plane.manual(start to end)
                                             marks=null
+                                        }
                                         }
                                     }
                                     event.changes.forEach { it.consume() }
@@ -220,13 +311,21 @@ internal fun MeasureBoard(close: ()->Unit) {
                             }
                             drawRect(ice.copy(.4f),current.origin,Size(current.width*current.scale,current.height*current.scale),
                                 style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(10f,8f))))
-                            for((start,end) in displayed+listOfNotNull(marks)) {
+                            for(i in 0..lines.size) {
+                                val item=lines.getOrNull(i)
+                                val (start,end)=item?.segment ?: marks ?: continue
+                                val style=item?.data
+                                val thickness=(if(style?.bold==true) 4.dp else 2.dp).toPx()
                                 val a=current.screen(start)
                                 val b=current.screen(end)
                                 val corner=Offset(b.x,a.y)
-                                val gold=Color(0xffffce7a)
-                                drawLine(gold,a,corner,2.dp.toPx())
-                                drawLine(gold,corner,b,2.dp.toPx())
+                                val gold=style?.ink?.tint ?: LineInk.Gold.tint
+                                if(cursor && item!=null && item.key==active) {
+                                    drawCircle(Color.White,10.dp.toPx(),a,style=Stroke(2.dp.toPx()))
+                                    drawCircle(Color.White,10.dp.toPx(),b,style=Stroke(2.dp.toPx()))
+                                }
+                                drawLine(gold,a,corner,thickness)
+                                drawLine(gold,corner,b,thickness)
                                 drawLine(Color.White,a,b,1.dp.toPx())
                                 drawCircle(gold,5.dp.toPx(),a)
                                 drawCircle(gold,5.dp.toPx(),b)
@@ -244,7 +343,7 @@ internal fun MeasureBoard(close: ()->Unit) {
                                         val tick=from+(to-from)*(i.toFloat()/divisions)
                                         drawLine(gold,tick,tick+normal*(if(i%5==0) 9.dp else 5.dp).toPx(),1.dp.toPx())
                                     }
-                                    val label=unit.display(mm)
+                                    val label=(style?.metric ?: unit).display(mm)
                                     val half=paint.measureText(label)/2+9.dp.toPx()
                                     val h=paint.textSize*.9f
                                     val mid=(from+to)/2f
@@ -261,10 +360,25 @@ internal fun MeasureBoard(close: ()->Unit) {
                     }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Metric.entries.forEach { BoardButton(it.name,it==unit) { unit=it } }
+                    Metric.entries.forEach { metric ->
+                        BoardButton(metric.name,metric==(target?.data?.metric ?: unit)) {
+                            if(target==null) unit=metric else replace(target.key,target.data.copy(metric=metric))
+                        }
+                    }
                 }
             }
-            if(groups.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            if(cursor) Row(Modifier.heightIn(min=48.dp).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp),
+                verticalAlignment=Alignment.CenterVertically) {
+                if(target==null) Text("Tap a line to edit it",color=ice) else {
+                    Text((target.key.group ?: "Draft")+" #"+(target.key.index+1),color=ice)
+                    LineInk.entries.forEach { ink ->
+                        BoardButton(ink.name,target.data.ink==ink) { replace(target.key,target.data.copy(ink=ink)) }
+                    }
+                    BoardButton("Bold",target.data.bold) { replace(target.key,target.data.copy(bold=!target.data.bold)) }
+                    BoardButton("Delete") { replace(target.key,null) }
+                }
+                if(changed) BoardButton("Discard edits") { groups=baseline; active=null }
+            } else if(groups.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 groups.forEach { group ->
                     BoardButton(group.name+" · "+group.plane,group.plane==view && group.name !in hidden) {
                         if(view!=group.plane) {
@@ -274,22 +388,55 @@ internal fun MeasureBoard(close: ()->Unit) {
                     }
                 }
             }
-            val span=(marks ?: displayed.lastOrNull())?.let { it.second-it.first } ?: fit?.let { Offset(it.width,it.height) }
+            val span=(marks ?: target?.segment ?: lines.lastOrNull()?.segment)?.let { it.second-it.first } ?: fit?.let { Offset(it.width,it.height) }
             if (span!=null) {
-                fun read(v:Float)=unit.display(abs(v)*MM)
-                Text((if(marks==null && displayed.isEmpty()) "Overall" else "Selection")+"   •   Length ↔ ${read(span.x)}    Width ↕ ${read(span.y)}    Diagonal ${read(span.getDistance())}",
+                fun read(v:Float)=(target?.data?.metric ?: unit).display(abs(v)*MM)
+                Text((if(marks==null && lines.isEmpty()) "Overall" else "Selection")+"   •   Length ↔ ${read(span.x)}    Width ↕ ${read(span.y)}    Diagonal ${read(span.getDistance())}",
                     color=Color.White,fontSize=17.sp)
-                Text(if(moving) "Drag to move  •  Pinch to zoom" else "Tap parts or drag lines  •  ${pending.size} unsaved  •  Two fingers to move or zoom",color=ice,fontSize=13.sp)
+                Text(if(cursor) "Drag a line to move it or a ring to resize it" else if(moving) "Drag to move  •  Pinch to zoom" else "Tap parts or drag lines  •  ${pending.size} unsaved  •  Two fingers to move or zoom",color=ice,fontSize=13.sp)
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                BoardButton("Measure",!moving) { moving=false }
-                BoardButton("Move",moving) { moving=true }
+                BoardButton("Measure",!moving && !cursor) { moving=false; cursor=false; active=null }
+                BoardButton("Move",moving) { moving=true; cursor=false; active=null }
                 BoardButton("Fit") { camera=BoardCamera() }
                 listOf("Top","Front","Side").forEach { BoardButton(it,it==view) { view=it } }
-                BoardButton("Undo") {
+                if(!cursor) BoardButton("Undo") {
                     if(picked.isNotEmpty()) picked=picked-picked.last() else drawn=drawn.dropLast(1)
                 }
-                BoardButton("Clear") { marks=null; drawn=emptyList(); picked=emptySet() }
+                if(!cursor) BoardButton("Clear") { marks=null; drawn=emptyList(); picked=emptySet() }
+            }
+        }
+        if(leaving) androidx.compose.material3.AlertDialog(
+            onDismissRequest={ leaving=false },
+            title={ Text("Discard unsaved line edits?") },
+            confirmButton={ BoardButton("Discard") { groups=baseline; active=null; leaving=false } },
+            dismissButton={ BoardButton("Keep editing") { leaving=false } }
+        )
+        if(listing) Dialog({ listing=false }) {
+            Column(Modifier.fillMaxWidth().background(navy,RoundedCornerShape(16.dp)).padding(16.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Edit Lines",Modifier.weight(1f),color=ice,fontSize=20.sp)
+                    BoardButton("Close") { listing=false }
+                }
+                if(groups.isEmpty()) Text("Open a project with saved lines first.",color=Color.White)
+                LazyColumn(Modifier.weight(1f,fill=false)) {
+                    groups.forEach { group ->
+                        items(group.lines.size) { index ->
+                            val data=group.lines[index]
+                            Text(group.name+" #"+(index+1)+"  ·  "+group.plane+"  ·  "+(data.metric ?: unit).name+
+                                (data.part?.let { "  ·  $it" } ?: ""),
+                                Modifier.fillMaxWidth().clickable {
+                                    view=group.plane
+                                    hidden=hidden-group.name
+                                    cursor=true
+                                    moving=false
+                                    active=LineKey(group.name,index)
+                                    camera=BoardCamera()
+                                    listing=false
+                                }.padding(vertical=16.dp),color=data.ink.tint)
+                        }
+                    }
+                }
             }
         }
         if(naming) {
@@ -323,6 +470,8 @@ internal fun MeasureBoard(close: ()->Unit) {
                                         ProjectLibrary(File(directory,"workshop.json")).appendLines(entry.first,entry.second,group)
                                     }
                                     groups=updated.measurements
+                                    baseline=groups
+                                    active=null
                                     lineRevision.intValue++
                                     drawn=emptyList()
                                     picked=emptySet()
@@ -364,6 +513,9 @@ internal fun MeasureBoard(close: ()->Unit) {
                                 }
                                 selected=name to projects.getValue(name)
                                 groups=projects.getValue(name).measurements
+                                baseline=groups
+                                cursor=false
+                                active=null
                                 view=groups.lastOrNull()?.plane ?: "Top"
                                 hidden=emptySet()
                                 drawn=emptyList()
