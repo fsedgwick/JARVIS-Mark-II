@@ -14,11 +14,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class Page { HOME, CHAT, WORKSHOP, DETAILS }
+enum class Page { HOME, CHAT, WORKSHOP, MEASURE, DETAILS }
 internal data class AppTile(val page:Page,val label:String,val hint:String)
 internal val launcherApps=listOf(
     AppTile(Page.CHAT,"Chatbot","Voice & memory"),
-    AppTile(Page.WORKSHOP,"Workshop","3D design & simulation")
+    AppTile(Page.WORKSHOP,"Workshop","3D design & simulation"),
+    AppTile(Page.MEASURE,"Online Measuring Tool","Workshop dimensions")
 )
 
 internal fun Page.parentPage()=when(this) {
@@ -37,7 +38,7 @@ internal val LocalLauncher=staticCompositionLocalOf<LauncherSession?> { null }
 @Composable
 internal fun AppGrid(open:(Page)->Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns=if(maxWidth>=480.dp) 2 else 1
+        val columns=if(maxWidth>=680.dp) 3 else if(maxWidth>=480.dp) 2 else 1
         Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
             for(row in launcherApps.chunked(columns)) {
                 Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -61,7 +62,14 @@ private fun AppIcon(app:AppTile,modifier:Modifier,onClick:()->Unit) {
             val r=size.minDimension*.39f
             val line=Stroke(2.dp.toPx())
             drawCircle(Brush.radialGradient(listOf(tint.copy(.22f),Color.Transparent)),size.minDimension*.5f)
-            if(chat) {
+            if(app.page==Page.MEASURE) {
+                val start=center-Offset(r,r*.42f)
+                drawRect(tint,start,androidx.compose.ui.geometry.Size(2*r,.84f*r),style=line)
+                for(i in 1..9) {
+                    val tick=start+Offset(i*r/5,0f)
+                    drawLine(tint,tick,tick+Offset(0f,if(i%2==1) r*.26f else r*.48f),line.width)
+                }
+            } else if(chat) {
                 drawCircle(tint.copy(.35f),r,style=line)
                 drawCircle(tint,r*.78f,style=line)
                 for(i in -3..3) {

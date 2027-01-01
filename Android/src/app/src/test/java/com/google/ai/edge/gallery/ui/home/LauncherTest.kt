@@ -7,8 +7,8 @@ class LauncherTest {
     @Test fun appsHaveDistinctDestinationsAndNoSetupTiles() {
         val routes=launcherApps.map { it.page }
         assertEquals(routes.size,routes.distinct().size)
-        assertEquals(listOf(Page.CHAT,Page.WORKSHOP),routes)
-        assertEquals(listOf("Chatbot","Workshop"),launcherApps.map { it.label })
+        assertEquals(listOf(Page.CHAT,Page.WORKSHOP,Page.MEASURE),routes)
+        assertEquals(listOf("Chatbot","Workshop","Online Measuring Tool"),launcherApps.map { it.label })
     }
 
     @Test fun returningFromControlsRestoresVoiceBeforeLauncher() {

@@ -359,3 +359,9 @@ Workshop speech skips invisible word highlighting and the interruption listener 
 Version 71 is the active baseline. Leave versions 72 and 73 deferred until the user explicitly asks to retry. A download warning about access was reported. Confirm the exact warning before retrying and keep Android protections enabled. Future releases should use version codes above 73.
 
 Recover tablet commands and optional Accessibility navigation from 4dce0a76, then Word drafts and text file creation from 434831dd. Review permissions separately. Creating new documents in Downloads via MediaStore can be offered independently of Accessibility. Preserve the current signing key and model storage.
+
+### Version 74 • Online Measuring Tool
+
+Applications → Online Measuring Tool → Projects reads saved Workshop designs locally, even without Gemma. No extra permissions or network connection. Top, Front and Side show orthographic projections of the rendered mesh. One scene unit is 50 mm. Overall spans follow the dashed bounds. Drag to measure horizontal length, vertical width and straight-line distance in that plane. Endpoints snap within 8 dp of the outer bounds. Clear restores overall readings. M, CM and MM convert existing selections. Mesh approximations and finger placement affect precision. This measures digital geometry only.
+
+Versions 72–73 remain deferred. Version 74 builds on version 71.

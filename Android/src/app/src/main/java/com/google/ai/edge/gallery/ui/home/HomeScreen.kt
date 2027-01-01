@@ -68,7 +68,8 @@ fun HomeScreen(
     val chatTask = tasks.find { it.id == "llm_chat" }
     val audioTask = tasks.find { it.id == "llm_ask_audio" }
     val manual = if(!hosted && !showTosDialog) com.google.ai.edge.gallery.ui.workshop.rememberWorkshop() else null
-    val canStart = !hosted && !launchHandled && !showSettingsDialog && manual?.visible!=true && chatTask!=null
+    var measuring by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val canStart = !measuring && !hosted && !launchHandled && !showSettingsDialog && manual?.visible!=true && chatTask!=null
     var voiceOptions by remember { mutableStateOf(false) }
     val setup = if (!showTosDialog && !uiState.loadingModelAllowlist) {
         JarvisModelSetup(modelManagerViewModel, uiState,canStart) {
@@ -142,6 +143,7 @@ fun HomeScreen(
                                     com.google.ai.edge.gallery.data.ModelDownloadStatusType.SUCCEEDED
                         }==true
                         when {
+                            page==Page.MEASURE -> measuring=true
                             page==Page.WORKSHOP && manual!=null && !ready -> {
                                 manual.message="Manual design • Set up Chatbot in Settings for voice commands."
                                 manual.visible=true
@@ -158,6 +160,7 @@ fun HomeScreen(
         }
     }
 
+    if (measuring) com.google.ai.edge.gallery.ui.workshop.MeasureBoard { measuring=false }
     if(manual!=null) com.google.ai.edge.gallery.ui.workshop.Workshop(manual)
 
     if (showTosDialog) {
