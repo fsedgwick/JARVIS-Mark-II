@@ -19,6 +19,8 @@ package com.google.ai.edge.gallery.ui.common.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import com.google.ai.edge.gallery.ui.tablet.controlTablet
+import com.google.ai.edge.gallery.ui.tablet.tabletCommand
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
@@ -751,7 +753,11 @@ fun ChatPanel(
                 selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized
             },
             onQuestion = { question ->
-                if (workshop?.command(question, voice = true) != true) onSendMessage(
+                val deviceAction=tabletCommand(question)
+                if(deviceAction!=null) {
+                    val result=context.controlTablet(deviceAction)
+                    if(workshop?.speak?.invoke(result)!=true) android.widget.Toast.makeText(context,result,android.widget.Toast.LENGTH_SHORT).show()
+                } else if (workshop?.command(question, voice = true) != true) onSendMessage(
                     selectedModel,
                     listOf(
                         ChatMessageText(

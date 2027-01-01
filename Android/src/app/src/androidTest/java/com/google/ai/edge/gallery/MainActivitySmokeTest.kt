@@ -22,6 +22,18 @@ class MainActivitySmokeTest {
     val activityRule = ActivityScenarioRule(MainActivity::class.java)
 
     @Test
+    fun tabletControlsRequireSystemBindingAndHaveMetadata() {
+        activityRule.scenario.onActivity { activity ->
+            val component=android.content.ComponentName(activity,
+                com.google.ai.edge.gallery.ui.tablet.TabletAccess::class.java)
+            val info=activity.packageManager.getServiceInfo(component,android.content.pm.PackageManager.GET_META_DATA)
+            assertEquals(android.Manifest.permission.BIND_ACCESSIBILITY_SERVICE,info.permission)
+            assertTrue(info.exported)
+            assertEquals(R.xml.tablet_access,info.metaData.getInt("android.accessibilityservice"))
+        }
+    }
+
+    @Test
     fun installedAppIncludesBothOfflineSetupEntries() {
         activityRule.scenario.onActivity { activity ->
             val catalogue = activity.assets.open("jarvis_catalogue.json").bufferedReader().use {
