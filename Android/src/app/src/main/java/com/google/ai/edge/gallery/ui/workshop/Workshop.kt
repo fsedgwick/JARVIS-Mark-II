@@ -52,7 +52,8 @@ internal class WorkshopState(
     var speaking by mutableStateOf(false)
     var level by mutableFloatStateOf(0f)
     var focused by mutableStateOf(false)
-    var showLines by mutableStateOf(false)
+    var measuring by mutableStateOf(false)
+    var boardCommand: ((MeasurementVoice)->Unit)? = null
     var wireframe by mutableStateOf(true)
     var spreadAmount by mutableFloatStateOf(1f)
     var explode by mutableStateOf(false)
@@ -356,6 +357,18 @@ internal class WorkshopState(
     }
 
     fun command(text: String, voice: Boolean = false): Boolean {
+        if(voice) measurementVoice(text,measuring)?.let { action ->
+            when {
+                !unlocked() -> speak("Unlock your tablet to use Online Measurements.")
+                action==MeasurementVoice.Open -> {
+                    measuring=true
+                    speak("Online Measurements is open.")
+                }
+                !measuring -> speak("Online Measurements is already closed.")
+                else -> boardCommand?.invoke(action) ?: speak("Please wait for the measuring board.")
+            }
+            return true
+        }
         if(visible && unlocked()) {
             val close=Regex("""close (?:the |my |this )?project(?: (.+))?""").matchEntire(requestBody(text))
             if(close!=null) {
@@ -859,16 +872,6 @@ internal fun Workshop(state: WorkshopState) {
                         TextButton(onClick={ state.shopping=false; state.libraryOpen=!state.libraryOpen }) {
                             Text(if(state.libraryOpen) "Bench" else "Projects",color=cyan)
                         }
-                        if(state.project.measurements.isNotEmpty()) {
-                            StudioKey("Saved Lines",state.showLines) {
-                                state.showLines=!state.showLines
-                                if(state.showLines) {
-                                    state.explode=false
-                                    state.running=false
-                                    state.message=state.project.measurements.joinToString("  •  ") { it.name+" ("+it.plane+")" }
-                                }
-                            }
-                        }
                         TextButton(onClick={ act("new") }) { Text("New",color=cyan) }
                         if(state.guided) TextButton(onClick={ act("finish") }) { Text("Finish",color=cyan) }
                         Button(colors=ButtonDefaults.buttonColors(containerColor=cyan,contentColor=ink),onClick={ state.act(WorkshopAction(if(state.running) "stop" else "start",amount=-1f)) }) {
@@ -1016,7 +1019,6 @@ private fun Tools(state: WorkshopState, modifier: Modifier) {
         if (part.material=="Foam") Text("EVA foam estimate • 50 kg/m³",color=cyan)
         part.carving?.let { Text("${it.cuts.size} cuts • ${((1-it.solid.remaining)*100).fmt()}% removed",color=cyan) }
         if (part.ballast>0) Text("Includes ${part.ballast.fmt()} g virtual weight",color=cyan)
-        Text(dimensions(part.width,part.height,part.depth),fontSize=13.sp)
         Row {
             listOf("−" to .8f,"+" to 1.25f).forEach { (label,factor) ->
                 TextButton(onClick={state.act(WorkshopAction("scale",amount=factor))}) { Text(label,color=cyan) }
@@ -1330,9 +1332,6 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 drawPath(path,cyan.copy(alpha=.5f),style=Stroke(width,cap=androidx.compose.ui.graphics.StrokeCap.Round))
             }
             val view = BenchView(p.yaw,p.pitch)
-            if(state.showLines && !separating && !state.running && p.measurements.isNotEmpty()) {
-                drawSavedLines(p.measurements,view,scale)
-            }
             if (dragging && !overBin) {
                 val highlight = Color(0xff63ffad)
                 val width = 1.dp.toPx()
@@ -1356,7 +1355,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
         }
         if (p.current != null) {
             val part = requireNotNull(p.current)
-            Text("${part.name}  •  ${part.material}  •  ~${part.grams.fmt()} g\n${dimensions(part.width,part.height,part.depth)}",
+            Text("${part.name}  •  ${part.material}  •  ~${part.grams.fmt()} g",
                 Modifier.align(Alignment.TopStart).padding(end=70.dp).background(ink.copy(alpha=.85f)).padding(6.dp),
                 fontSize=12.sp, color=cyan)
             if(!inspect && !state.running) Box(Modifier.align(Alignment.TopEnd).size(68.dp).background(

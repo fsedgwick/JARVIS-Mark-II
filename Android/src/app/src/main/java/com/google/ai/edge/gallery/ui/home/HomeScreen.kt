@@ -143,7 +143,7 @@ fun HomeScreen(
                                     com.google.ai.edge.gallery.data.ModelDownloadStatusType.SUCCEEDED
                         }==true
                         when {
-                            page==Page.MEASURE -> measuring=true
+                            page==Page.MEASURE -> if(hosted) openApp(page) else measuring=true
                             page==Page.WORKSHOP && manual!=null && !ready -> {
                                 manual.message="Manual design • Set up Chatbot in Settings for voice commands."
                                 manual.visible=true

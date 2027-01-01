@@ -89,7 +89,7 @@ internal fun BoardButton(label: String, active: Boolean=false, click: ()->Unit) 
 }
 
 @Composable
-internal fun MeasureBoard(close: ()->Unit) {
+internal fun MeasureBoard(session: WorkshopState?=null, close: ()->Unit) {
     val boardContext=LocalContext.current
     val directory = boardContext.noBackupFilesDir
     var picker by remember { mutableStateOf(false) }
@@ -187,6 +187,66 @@ internal fun MeasureBoard(close: ()->Unit) {
     var leaving by remember { mutableStateOf(false) }
     fun leave() {
         if(!saving) { if(changed) leaving=true else close() }
+    }
+    fun respond(text: String) {
+        if(session?.speak?.invoke(text)!=true)
+            android.widget.Toast.makeText(boardContext,text,android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun saveGroup(input: String, voice: Boolean) {
+        val name=input.trim()
+        val entry=selected
+        fun fail(reason: String) {
+            error=reason
+            if(voice) respond(reason)
+        }
+        if(saving) return fail("A save is already in progress.")
+        if(entry==null) return fail("Choose a project first.")
+        if(changed) return fail("Save or discard your line edits first.")
+        if(pending.isEmpty()) return fail("Draw a line or select a part in this view first.")
+        if(name.isBlank() || name.length>40) return fail("Use a name between one and forty characters.")
+        if(groups.any { it.name.equals(name,true) }) return fail("That name is already saved. Choose another name.")
+        saving=true
+        val group=LineGroup(name,view,pending)
+        scope.launch {
+            try {
+                val updated=withContext(Dispatchers.IO) {
+                    ProjectLibrary(File(directory,"workshop.json")).appendLines(entry.first,entry.second,group)
+                }
+                groups=updated.measurements
+                baseline=groups
+                active=null
+                lineRevision.intValue++
+                drawn=emptyList()
+                picked=emptySet()
+                naming=false
+                if(voice) respond("Saved $name in ${entry.first}.")
+            } catch(e: CancellationException) {
+                throw e
+            } catch(e: Exception) {
+                fail("Could not save. Reopen the project and try again.")
+            } finally { saving=false }
+        }
+    }
+
+    val handleVoice by rememberUpdatedState<(MeasurementVoice)->Unit> { action ->
+        when(action) {
+            MeasurementVoice.Open -> Unit
+            is MeasurementVoice.Save -> if(picker) respond("Choose a project first.") else saveGroup(action.name,true)
+            MeasurementVoice.Close -> when {
+                saving -> respond("Please wait for the save to finish.")
+                changed || drafts.values.any { it.value.isNotEmpty() } || selections.values.any { it.value.isNotEmpty() } ->
+                    respond("You have unsaved measurements. Save or clear them before closing.")
+                else -> {
+                    close()
+                    respond("Online Measurements closed.")
+                }
+            }
+        }
+    }
+    DisposableEffect(session) {
+        session?.boardCommand={ handleVoice(it) }
+        onDispose { session?.boardCommand=null }
     }
     Dialog(::leave,properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Column(Modifier.fillMaxSize().background(navy).safeDrawingPadding().padding(12.dp),
@@ -494,32 +554,7 @@ internal fun MeasureBoard(close: ()->Unit) {
                 dismissButton={ if(!saving) BoardButton("Cancel") { naming=false } },
                 confirmButton={
                     if(!saving && pending.isNotEmpty()) BoardButton("Save",true) {
-                        val name=label.trim()
-                        val entry=selected!!
-                        if(name.isBlank() || groups.any { it.name.equals(name,true) }) {
-                            error="Choose a new, non-empty name."
-                        } else {
-                            saving=true
-                            val group=LineGroup(name,view,pending)
-                            scope.launch {
-                                try {
-                                    val updated=withContext(Dispatchers.IO) {
-                                        ProjectLibrary(File(directory,"workshop.json")).appendLines(entry.first,entry.second,group)
-                                    }
-                                    groups=updated.measurements
-                                    baseline=groups
-                                    active=null
-                                    lineRevision.intValue++
-                                    drawn=emptyList()
-                                    picked=emptySet()
-                                    naming=false
-                                } catch(e: CancellationException) {
-                                    throw e
-                                } catch(e: Exception) {
-                                    error="Could not save. Reopen the project and try again."
-                                } finally { saving=false }
-                            }
-                        }
+                        saveGroup(label,false)
                     }
                 }
             )

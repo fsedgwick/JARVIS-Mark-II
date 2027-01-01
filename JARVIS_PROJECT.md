@@ -389,3 +389,9 @@ Snap on is the default. Drag near a projected part boundary or up to 72 dp along
 ### Version 79 • Rotate
 
 Includes version 78 snapping. Choose Rotate on the measuring board to inspect the whole project from any angle. Drag one finger to orbit, use two to pan and pinch, and tap Fit to reset. Visible saved groups and the active view’s draft rotate with the model. Back to board restores the original flat view for measuring. This temporary camera does not modify Workshop geometry or stored dimensions.
+
+### Version 80 • Voice measurements
+
+Workshop no longer shows Saved Lines or duplicate part dimensions. The editing sliders still show their values. Existing groups remain in project storage and are visible on the measuring board and its Rotate preview.
+
+With the hands-free session running on an unlocked tablet, say “Open Online Measurements” or “Open Online Measuring Tool”. Choose Projects and draw lines or select parts. “Save this as Dagger Lines” and the recognition variant “Save this a Dagger Lines” name the active view’s draft. The manual and voice paths share validation and storage. Voice confirmation follows a successful write. A duplicate name never replaces an existing group. “Close Online Measurements” returns to the underlying screen after saving or clearing outstanding work. Voice saving is scoped to the open board to preserve existing Workshop project commands.
