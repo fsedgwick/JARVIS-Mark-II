@@ -21,6 +21,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.google.ai.edge.gallery.ui.tablet.controlTablet
 import com.google.ai.edge.gallery.ui.tablet.tabletCommand
+import com.google.ai.edge.gallery.ui.tablet.documentRequest
+import com.google.ai.edge.gallery.ui.tablet.createDocument
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
@@ -296,6 +298,7 @@ fun ChatPanel(
     }
 
     val scope = rememberCoroutineScope()
+    val writingDocument = remember { mutableStateOf(false) }
 
     val snackbarHostState = remember {
         SnackbarHostState()
@@ -747,14 +750,34 @@ fun ChatPanel(
             endGuidance = { workshop?.endSession() },
             assistantBusy = {
                 val live = viewModel.uiState.value
-                workshop?.building==true || workshop?.thinking==true || live.inProgress ||
+                writingDocument.value || workshop?.building==true || workshop?.thinking==true || live.inProgress ||
                 live.isResettingSession ||
                 live.preparing ||
                 selectedModel.initStatusFlow.value !is Model.InitializationStatus.Initialized
             },
             onQuestion = { question ->
                 val deviceAction=tabletCommand(question)
-                if(deviceAction!=null) {
+                val document = documentRequest(question)
+                if (document != null) {
+                    if (!writingDocument.value) scope.launch {
+                        writingDocument.value = true
+                        val result = try {
+                            val last = viewModel.uiState.value.messagesByModel[selectedModel.name].orEmpty()
+                                .filterIsInstance<ChatMessageText>().lastOrNull { it.side == ChatSide.AGENT }?.content
+                            context.createDocument(document, last) { prompt ->
+                                workshop?.speak?.invoke("Writing your draft now.")
+                                com.google.ai.edge.gallery.ui.workshop.workshopInference(selectedModel, prompt, 1600)
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            "I could not complete that file request. Check Downloads."
+                        } finally {
+                            writingDocument.value = false
+                        }
+                        if (workshop?.speak?.invoke(result) != true) android.widget.Toast.makeText(context,result,android.widget.Toast.LENGTH_LONG).show()
+                    }
+                } else if(deviceAction!=null) {
                     val result=context.controlTablet(deviceAction)
                     if(workshop?.speak?.invoke(result)!=true) android.widget.Toast.makeText(context,result,android.widget.Toast.LENGTH_SHORT).show()
                 } else if (workshop?.command(question, voice = true) != true) onSendMessage(
