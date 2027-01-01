@@ -381,3 +381,7 @@ Groups live in the project JSON with an empty default for older designs. Each li
 On the measuring board, Edit Lines lists every saved line in the open project and switches to its view. The square cursor selects saved and draft lines. Drag the middle to move, drag either end ring to resize, use the colour, bold and side metric controls, or delete. Save edits commits saved-line changes together. Discard edits restores the previous groups. Draft lines still need a named Save. Deleting a group's last line removes the group on save.
 
 Endpoint snapping uses projected bounds of each part and straight-axis alignment within 9 dp. Continuing past that range releases the snap. This is a projected extent guide, not contour tracing. Appearance and per-line unit overrides persist in the existing project JSON with defaults for older lines and render in Workshop. Check touch targets and multi-finger switching on the Galaxy tablet.
+
+### Version 78 • Measuring board snap feedback
+
+Snap on is the default. Drag near a projected part boundary or up to 72 dp alongside the part. The tool acquires an edge within 24 dp. Green guides and Locked show the matched axes. When drawing or resizing, a captured edge holds through 36 dp of overshoot while it remains the nearest side of that part. Drag farther to release. Moving a whole line with the cursor aligns its closest endpoints without changing its size. Snap off allows free positioning. These guides use projected part bounds.

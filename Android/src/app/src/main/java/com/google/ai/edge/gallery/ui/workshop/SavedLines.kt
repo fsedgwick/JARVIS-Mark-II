@@ -37,27 +37,42 @@ internal class MeasurePlane(private val plane: String, private val faces: List<F
 
     private val edges = byPart.keys.map { local(bounds(it,"")) }
 
-    // Re-evaluate from the raw pointer each frame so a drag can leave a snapped edge.
-    fun snap(raw: Offset, tolerance: Float, start: Offset?=null): Offset {
-        var x=raw.x
-        var y=raw.y
-        var dx=tolerance
-        var dy=tolerance
-        for((a,b) in edges) {
-            if(raw.y in (a.y-tolerance)..(b.y+tolerance)) {
-                val edge=if(raw.x<(a.x+b.x)/2) a.x else b.x
-                if(abs(edge-raw.x)<=dx) { x=edge; dx=abs(edge-raw.x) }
+    fun snap(raw: Offset, tolerance: Float, start: Offset?=null) =
+        acquire(raw,tolerance,start).point
+
+    fun acquire(raw: Offset, radius: Float, anchor: Offset?=null, previous: EdgeLock?=null): EdgeLock {
+        if(radius<=0f) return EdgeLock(raw)
+        // Reach past the silhouette so a ruler can sit beside a part.
+        val reach=radius*3
+        fun axis(horizontal: Boolean): Float? {
+            val value=if(horizontal) raw.x else raw.y
+            val cross=if(horizontal) raw.y else raw.x
+            val held=if(horizontal) previous?.x else previous?.y
+            var best: Float?=null
+            var distance=radius
+            for((a,b) in edges) {
+                val low=if(horizontal) a.y else a.x
+                val high=if(horizontal) b.y else b.x
+                if(cross<low-reach || cross>high+reach) continue
+                val first=if(horizontal) a.x else a.y
+                val last=if(horizontal) b.x else b.y
+                val candidate=if(value<(first+last)/2) first else last
+                val gap=abs(candidate-value)
+                if(candidate==held && gap<=radius*1.5f) return candidate
+                if(gap<=distance) { best=candidate; distance=gap }
             }
-            if(raw.x in (a.x-tolerance)..(b.x+tolerance)) {
-                val edge=if(raw.y<(a.y+b.y)/2) a.y else b.y
-                if(abs(edge-raw.y)<=dy) { y=edge; dy=abs(edge-raw.y) }
-            }
+            return best
         }
-        if(start!=null) {
-            if(abs(raw.x-start.x)<dx) x=start.x
-            if(abs(raw.y-start.y)<dy) y=start.y
+        val x=axis(true)
+        val y=axis(false)
+        var p=Offset(x ?: raw.x,y ?: raw.y)
+        if(anchor!=null) {
+            val dx=abs(raw.x-anchor.x)
+            val dy=abs(raw.y-anchor.y)
+            if(dx<dy && dx<=radius && x==null) p=Offset(anchor.x,p.y)
+            if(dy<dx && dy<=radius && y==null) p=Offset(p.x,anchor.y)
         }
-        return Offset(x,y)
+        return EdgeLock(p,x,y)
     }
 
     fun reposition(line: DimensionLine, segment: Segment): DimensionLine {
@@ -129,4 +144,23 @@ internal fun DrawScope.drawSavedLines(groups: List<LineGroup>, view: BenchView, 
         val label=group.name+"  "+metric.display(w*MM)+" × "+metric.display(h*MM)
         drawContext.canvas.nativeCanvas.drawText(label,(start.x+end.x)/2,(start.y+end.y)/2-6.dp.toPx(),paint)
     }
+}
+
+internal data class EdgeLock(val point: Offset, val x: Float?=null, val y: Float?=null) {
+    val locked get()=x!=null || y!=null
+}
+
+internal fun MeasurePlane.moveWithSnap(segment: Segment, delta: Offset, radius: Float): Pair<Segment,EdgeLock> {
+    val a=segment.first+delta
+    val b=segment.second+delta
+    val first=acquire(a,radius)
+    val last=acquire(b,radius)
+    fun nearest(u: Float?,v: Float?,from: Float,to: Float) =
+        if(v==null || (u!=null && abs(u-from)<=abs(v-to))) u?.minus(from) else v-to
+    val dx=nearest(first.x,last.x,a.x,b.x)
+    val dy=nearest(first.y,last.y,a.y,b.y)
+    val shift=Offset(dx ?: 0f,dy ?: 0f)
+    val x=if(dx==null) null else if(first.x?.minus(a.x)==dx) first.x else last.x
+    val y=if(dy==null) null else if(first.y?.minus(a.y)==dy) first.y else last.y
+    return ((a+shift) to (b+shift)) to EdgeLock(a+shift,x,y)
 }

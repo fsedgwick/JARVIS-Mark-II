@@ -97,6 +97,8 @@ internal fun MeasureBoard(close: ()->Unit) {
     var unit by remember { mutableStateOf(Metric.MM) }
     var view by remember { mutableStateOf("Top") }
     var size by remember { mutableStateOf(IntSize.Zero) }
+    var snapping by remember { mutableStateOf(true) }
+    var guide by remember(selected,view,snapping) { mutableStateOf<EdgeLock?>(null) }
     var marks by remember(selected,view) { mutableStateOf<Pair<Offset,Offset>?>(null) }
     val scope=rememberCoroutineScope()
     var naming by remember { mutableStateOf(false) }
@@ -232,15 +234,24 @@ internal fun MeasureBoard(close: ()->Unit) {
                             else -> "No geometry in this view"
                         },color=ice,modifier=Modifier.padding(20.dp))
                     } else {
-                        Canvas(Modifier.fillMaxSize().clipToBounds().pointerInput(fit,selected,view,moving,cursor,plane,saving) {
+                        Canvas(Modifier.fillMaxSize().clipToBounds().pointerInput(fit,selected,view,moving,cursor,plane,saving,snapping) {
                             awaitEachGesture {
                                 val down=awaitFirstDown()
                                 down.consume()
                                 val original=marks
                                 val location=camera.applyTo(fit)
                                 val hitPoint=(down.position-location.origin)/location.scale
-                                val tolerance=9.dp.toPx()/location.scale
-                                val start=plane.snap(hitPoint,tolerance)
+                                val tolerance=if(snapping) 24.dp.toPx()/location.scale else 0f
+                                val initial=plane.acquire(hitPoint,tolerance)
+                                val start=initial.point
+                                guide=if(cursor || moving) null else initial
+                                var held: EdgeLock?=null
+                                fun endpoint(raw: Offset,anchor: Offset): Offset {
+                                    val lock=plane.acquire(raw,tolerance,anchor,held)
+                                    held=lock
+                                    guide=lock
+                                    return lock.point
+                                }
                                 val hit=if(cursor) latest.asReversed().minByOrNull { it.distance(hitPoint) }
                                     ?.takeIf { it.distance(hitPoint)<=16.dp.toPx()/location.scale } else null
                                 if(cursor) active=hit?.key
@@ -254,6 +265,7 @@ internal fun MeasureBoard(close: ()->Unit) {
                                     val event=awaitPointerEvent()
                                     if (!navigating && event.changes.count { it.pressed } >= 2) {
                                         navigating=true
+                                        guide=null
                                         marks=original
                                         if(hit!=null) replace(hit.key,hit.data)
                                     }
@@ -269,14 +281,17 @@ internal fun MeasureBoard(close: ()->Unit) {
                                                 val (a,b)=hit.segment
                                                 val delta=raw-hitPoint
                                                 val next=when(handle) {
-                                                    1 -> plane.snap(raw,tolerance,b) to b
-                                                    2 -> a to plane.snap(raw,tolerance,a)
-                                                    else -> (a+delta) to (b+delta)
+                                                    1 -> endpoint(a+delta,b) to b
+                                                    2 -> a to endpoint(b+delta,a)
+                                                    else -> plane.moveWithSnap(hit.segment,delta,tolerance).let { (segment,lock) ->
+                                                        guide=lock
+                                                        segment
+                                                    }
                                                 }
                                                 if(next.first!=next.second) replace(hit.key,plane.reposition(hit.data,next))
                                             }
                                         } else {
-                                        val end=plane.snap(raw,tolerance,start)
+                                        val end=endpoint(raw,start)
                                         marks=start to end
                                         if(!change.pressed) {
                                             if((change.position-down.position).getDistance()<viewConfiguration.touchSlop) {
@@ -289,7 +304,7 @@ internal fun MeasureBoard(close: ()->Unit) {
                                         }
                                     }
                                     event.changes.forEach { it.consume() }
-                                    if (event.changes.none { it.pressed }) break
+                                    if (event.changes.none { it.pressed }) { guide=null; break }
                                 }
                             }
                         }) {
@@ -356,10 +371,25 @@ internal fun MeasureBoard(close: ()->Unit) {
                                 ruler(a,corner,abs(end.x-start.x)*MM,true)
                                 ruler(corner,b,abs(end.y-start.y)*MM,false)
                             }
+                            guide?.takeIf { it.locked }?.let { lock ->
+                                val green=Color(0xff65ffad)
+                                lock.x?.let {
+                                    val x=current.screen(Offset(it,0f)).x
+                                    drawLine(green,Offset(x,0f),Offset(x,this.size.height),2.dp.toPx())
+                                }
+                                lock.y?.let {
+                                    val y=current.screen(Offset(0f,it)).y
+                                    drawLine(green,Offset(0f,y),Offset(this.size.width,y),2.dp.toPx())
+                                }
+                                drawCircle(green,13.dp.toPx(),current.screen(lock.point),style=Stroke(2.dp.toPx()))
+                            }
                         }
                     }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.width(94.dp),Alignment.Center) {
+                        BoardButton(if(guide?.locked==true) "Locked" else if(snapping) "Snap on" else "Snap off",snapping) { snapping=!snapping }
+                    }
                     Metric.entries.forEach { metric ->
                         BoardButton(metric.name,metric==(target?.data?.metric ?: unit)) {
                             if(target==null) unit=metric else replace(target.key,target.data.copy(metric=metric))

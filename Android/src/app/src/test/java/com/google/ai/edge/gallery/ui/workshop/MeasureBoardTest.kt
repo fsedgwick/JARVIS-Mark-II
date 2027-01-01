@@ -115,4 +115,33 @@ class MeasureBoardTest {
             assertTrue(one.editLine(key,null).isEmpty())
         } finally { file.delete() }
     }
+    @Test fun fingerBesideCylinderHoldsThroughOvershootThenReleases() {
+        val scene=Project(listOf(Part("Cylinder","Cylinder",height=2f),Part("Post",x=3f,height=6f)),yaw=0f,pitch=0f)
+        val plane=MeasurePlane("Front",scene.faces())
+        val (a,b)=plane.local(plane.bounds(0,"Cylinder"))
+        for(scale in listOf(150f,300f,600f)) {
+            val r=24f/scale
+            val x=b.x+42f/scale
+            val first=plane.acquire(Offset(x,a.y+17f/scale),r)
+            assertEquals(a.y,first.point.y,.001f)
+            val end=plane.acquire(Offset(x,b.y-16f/scale),r,first.point)
+            assertTrue(end.locked)
+            assertEquals(100f,(end.point.y-first.point.y)*MM,.001f)
+            val held=plane.acquire(Offset(x,b.y+32f/scale),r,first.point,end)
+            assertEquals(b.y,held.point.y,.001f)
+            val past=Offset(x,b.y+40f/scale)
+            assertEquals(past,plane.acquire(past,r,first.point,held).point)
+            assertFalse(plane.acquire(a,0f).locked)
+        }
+    }
+
+    @Test fun movingWholeLineSnapsWithoutResizing() {
+        val plane=MeasurePlane("Front",model.copy(yaw=0f,pitch=0f).faces())
+        val segment=Offset(.5f,.3f) to Offset(1.4f,.6f)
+        val (next,guide)=plane.moveWithSnap(segment,Offset(.58f,.38f),.05f)
+        assertTrue(guide.locked)
+        assertEquals(2f,next.second.x,.001f)
+        assertEquals(1f,next.second.y,.001f)
+        assertEquals(0f,((next.second-next.first)-(segment.second-segment.first)).getDistance(),.001f)
+    }
 }
