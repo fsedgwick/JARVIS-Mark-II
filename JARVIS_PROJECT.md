@@ -369,3 +369,9 @@ Versions 72–73 remain deferred. Version 74 builds on version 71.
 ### Version 75 • Measuring board navigation
 
 Choose Move to drag a whole project with one finger. Two fingers pan and pinch in either mode. Fit resets the view. Measurements stay in model coordinates and move with the displayed design. Measure shows dimension badges along the two axes with evenly divided guide ticks. The view is temporary and never changes saved Workshop geometry.
+
+### Version 76 • Named measurements
+
+The launcher scrolls in two columns. In Measure mode, tap parts to toggle yellow selection and projected bounds, or drag multiple lines. Save beside Home names the current plane’s draft as a group. Each view retains its draft until leaving the board or changing projects. Saved group buttons show or hide their measurements and switch views. Clear affects only unsaved marks in that view.
+
+Groups live in the project JSON with an empty default for older designs. Each line stores world coordinates in its part’s centre plane or the assembly centre plane for freehand marks. Saved Lines in Workshop projects these snapshots through the camera for the assembled model. Measurements do not automatically follow later geometry edits or animated parts. The board checks the stored project before appending measurements.

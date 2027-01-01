@@ -38,7 +38,7 @@ internal val LocalLauncher=staticCompositionLocalOf<LauncherSession?> { null }
 @Composable
 internal fun AppGrid(open:(Page)->Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns=if(maxWidth>=680.dp) 3 else if(maxWidth>=480.dp) 2 else 1
+        val columns=2
         Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
             for(row in launcherApps.chunked(columns)) {
                 Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -56,9 +56,9 @@ private fun AppIcon(app:AppTile,modifier:Modifier,onClick:()->Unit) {
     val tint=if(chat) Color(0xff63edff) else Color(0xff93baff)
     val shape=RoundedCornerShape(26.dp)
     Column(modifier.background(Brush.verticalGradient(listOf(tint.copy(.14f),Color(0xff081727))),shape)
-        .border(1.dp,tint.copy(.4f),shape).clickable(onClick=onClick).padding(24.dp),
+        .border(1.dp,tint.copy(.4f),shape).clickable(onClick=onClick).padding(horizontal=8.dp,vertical=18.dp),
         horizontalAlignment=Alignment.CenterHorizontally) {
-        Canvas(Modifier.size(110.dp)) {
+        Canvas(Modifier.size(96.dp)) {
             val r=size.minDimension*.39f
             val line=Stroke(2.dp.toPx())
             drawCircle(Brush.radialGradient(listOf(tint.copy(.22f),Color.Transparent)),size.minDimension*.5f)
@@ -91,7 +91,7 @@ private fun AppIcon(app:AppTile,modifier:Modifier,onClick:()->Unit) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        Text(app.label,fontWeight=FontWeight.SemiBold,fontSize=23.sp,color=Color.White)
-        Text(app.hint,color=tint,fontSize=14.sp)
+        Text(app.label,fontWeight=FontWeight.SemiBold,fontSize=18.sp,color=Color.White,minLines=2,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+        Text(app.hint,color=tint,fontSize=13.sp,minLines=2,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
     }
 }

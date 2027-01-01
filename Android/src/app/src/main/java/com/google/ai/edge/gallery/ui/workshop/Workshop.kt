@@ -52,6 +52,7 @@ internal class WorkshopState(
     var speaking by mutableStateOf(false)
     var level by mutableFloatStateOf(0f)
     var focused by mutableStateOf(false)
+    var showLines by mutableStateOf(false)
     var wireframe by mutableStateOf(true)
     var spreadAmount by mutableFloatStateOf(1f)
     var explode by mutableStateOf(false)
@@ -72,6 +73,12 @@ internal class WorkshopState(
     suspend fun load() {
         try {
             library = withContext(Dispatchers.IO) { storage.read() }
+            library[savedName]?.let { disk ->
+                if (saved.copy(measurements=disk.measurements)==disk) {
+                    project=project.copy(measurements=disk.measurements)
+                    saved=disk
+                }
+            }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             message = "Could not load projects."
@@ -797,7 +804,7 @@ internal fun rememberWorkshop(): WorkshopState {
     SideEffect {
         state.returnHome={ launcher?.open?.invoke(com.google.ai.edge.gallery.ui.home.Page.HOME) }
     }
-    LaunchedEffect(state) { state.load() }
+    LaunchedEffect(state,lineRevision.intValue) { state.load() }
     return state
 }
 
@@ -851,6 +858,16 @@ internal fun Workshop(state: WorkshopState) {
                         StudioKey("Command",state.thinking) { correction=state.lastRequest }
                         TextButton(onClick={ state.shopping=false; state.libraryOpen=!state.libraryOpen }) {
                             Text(if(state.libraryOpen) "Bench" else "Projects",color=cyan)
+                        }
+                        if(state.project.measurements.isNotEmpty()) {
+                            StudioKey("Saved Lines",state.showLines) {
+                                state.showLines=!state.showLines
+                                if(state.showLines) {
+                                    state.explode=false
+                                    state.running=false
+                                    state.message=state.project.measurements.joinToString("  •  ") { it.name+" ("+it.plane+")" }
+                                }
+                            }
                         }
                         TextButton(onClick={ act("new") }) { Text("New",color=cyan) }
                         if(state.guided) TextButton(onClick={ act("finish") }) { Text("Finish",color=cyan) }
@@ -1313,6 +1330,9 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 drawPath(path,cyan.copy(alpha=.5f),style=Stroke(width,cap=androidx.compose.ui.graphics.StrokeCap.Round))
             }
             val view = BenchView(p.yaw,p.pitch)
+            if(state.showLines && !separating && !state.running && p.measurements.isNotEmpty()) {
+                drawSavedLines(p.measurements,view,scale)
+            }
             if (dragging && !overBin) {
                 val highlight = Color(0xff63ffad)
                 val width = 1.dp.toPx()

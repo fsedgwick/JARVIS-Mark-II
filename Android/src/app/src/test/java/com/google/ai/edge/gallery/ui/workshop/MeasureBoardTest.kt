@@ -42,4 +42,39 @@ class MeasureBoardTest {
         assertTrue(edge.origin.x<size.width && edge.screen(Offset(0f,edge.height)).y>0f)
         assertEquals(fit,BoardCamera().applyTo(fit))
     }
+    @Test fun lineCoordinatesMatchWorkshopCamera() {
+        for((plane,yaw,pitch) in listOf(Triple("Top",0f,90f),Triple("Front",0f,0f),Triple("Side",90f,0f))) {
+            val projection=MeasurePlane(plane,model.copy(yaw=yaw,pitch=pitch).faces())
+            val part=projection.bounds(0,"Test")
+            val bounds=projection.local(part)
+            assertEquals(0,projection.hit((bounds.first+bounds.second)/2f))
+            val line=Offset(.1f,.2f) to Offset(.7f,.9f)
+            val restored=projection.local(projection.manual(line))
+            assertEquals(0f,(restored.first-line.first).getDistance(),.0001f)
+            assertEquals(0f,(restored.second-line.second).getDistance(),.0001f)
+        }
+    }
+
+    @Test fun savedGroupsFollowProjectAndProtectChangedGeometry() {
+        val file=java.io.File.createTempFile("workshop",".json")
+        try {
+            file.writeText("""{"Legacy":{}}""")
+            val library=ProjectLibrary(file)
+            assertTrue(library.read().getValue("Legacy").measurements.isEmpty())
+            library.save("Test",model)
+            val projection=MeasurePlane("Front",model.copy(yaw=0f,pitch=0f).faces())
+            val group=LineGroup("Frame","Front",listOf(projection.bounds(0,"Test"),
+                projection.manual(Offset.Zero to Offset(1f,.5f))))
+            library.appendLines("Test",model,group)
+            val second=group.copy(name="Frame 2")
+            library.appendLines("Test",model,second)
+            assertThrows(IllegalArgumentException::class.java) { library.appendLines("Test",model,group) }
+            library.manage("Test","Renamed")
+            val saved=ProjectLibrary(file).read().getValue("Renamed")
+            assertEquals(listOf(group,second),saved.measurements)
+            assertEquals(model.parts,saved.parts)
+            assertThrows(IllegalStateException::class.java) { library.appendLines("Renamed",Project(),group) }
+            assertEquals(saved,library.read().getValue("Renamed"))
+        } finally { file.delete() }
+    }
 }
