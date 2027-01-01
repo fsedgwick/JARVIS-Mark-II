@@ -395,3 +395,7 @@ Includes version 78 snapping. Choose Rotate on the measuring board to inspect th
 Workshop no longer shows Saved Lines or duplicate part dimensions. The editing sliders still show their values. Existing groups remain in project storage and are visible on the measuring board and its Rotate preview.
 
 With the hands-free session running on an unlocked tablet, say “Open Online Measurements” or “Open Online Measuring Tool”. Choose Projects and draw lines or select parts. “Save this as Dagger Lines” and the recognition variant “Save this a Dagger Lines” name the active view’s draft. The manual and voice paths share validation and storage. Voice confirmation follows a successful write. A duplicate name never replaces an existing group. “Close Online Measurements” returns to the underlying screen after saving or clearing outstanding work. Voice saving is scoped to the open board to preserve existing Workshop project commands.
+
+### Version 81 • Optional Workshop lines
+
+The permanent model size and estimated weight summary is removed. Keep Weight and the part editing sliders available on demand. Projects with saved measurements have Show Lines beside Full screen. Hide Lines switches the overlay off without editing saved data. Enabling it returns to the assembled, stationary view. Opening a project or closing Workshop resets visibility.

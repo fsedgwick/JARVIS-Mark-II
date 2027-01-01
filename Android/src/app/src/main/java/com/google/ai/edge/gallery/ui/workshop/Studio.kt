@@ -95,6 +95,11 @@ internal fun StudioCanvas(state:WorkshopState, modifier:Modifier, viewport:@Comp
             StudioKey(if(state.focused) "Controls" else "Full screen",state.focused) {
                 state.focused=!state.focused
             }
+            if(state.project.measurements.isNotEmpty()) {
+                StudioKey(if(state.showLines) "Hide Lines" else "Show Lines",state.showLines) {
+                    state.toggleLines()
+                }
+            }
             StudioKey(if(state.wireframe) "Solid" else "Wireframe",state.wireframe) { state.wireframe=!state.wireframe }
             if(state.project.parts.size>1 && !state.running) {
                 StudioKey(if(state.explode) "Assemble" else "Expand",state.explode) { state.spreadAmount=1f; state.explode=!state.explode }

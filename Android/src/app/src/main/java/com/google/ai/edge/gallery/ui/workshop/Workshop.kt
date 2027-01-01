@@ -52,6 +52,18 @@ internal class WorkshopState(
     var speaking by mutableStateOf(false)
     var level by mutableFloatStateOf(0f)
     var focused by mutableStateOf(false)
+    var showLines by mutableStateOf(false)
+        private set
+
+    fun toggleLines() {
+        if(project.measurements.isEmpty()) return
+        showLines=!showLines
+        if(showLines) {
+            running=false
+            explode=false
+        }
+    }
+
     var measuring by mutableStateOf(false)
     var boardCommand: ((MeasurementVoice)->Unit)? = null
     var wireframe by mutableStateOf(true)
@@ -59,7 +71,13 @@ internal class WorkshopState(
     var explode by mutableStateOf(false)
     var tool by mutableStateOf("Add")
     var transition by mutableStateOf<Transition?>(null)
-    var visible by mutableStateOf(false)
+    private var displayed by mutableStateOf(false)
+    var visible: Boolean
+        get()=displayed
+        set(value) {
+            displayed=value
+            if(!value) showLines=false
+        }
     var project by mutableStateOf(Project())
     var library by mutableStateOf(emptyMap<String, Project>())
     var name by mutableStateOf("")
@@ -740,6 +758,7 @@ internal class WorkshopState(
             "close" -> { visible = false; project = saved; name = savedName; previous = null; report("Workshop closed.",voice) }
             "new" -> { tool="Add"; name = ""; savedName = ""; project = Project(); saved = project; previous = null; report("New project.",voice) }
             "open" -> {
+                showLines=false
                 name = requireNotNull(key)
                 savedName = name
                 project = library.getValue(name)
@@ -885,7 +904,6 @@ internal fun Workshop(state: WorkshopState) {
                         TextButton(onClick={ act("undo") }) { Text("Undo",color=cyan) }
                         TextButton(onClick={ act("balance") }) { Text("Balance",color=cyan) }
                         TextButton(onClick={ act("shop") }) { Text("Buy parts",color=cyan) }
-                        Text("${state.project.extents}  •  ~${state.project.total.fmt()} g model",color=cyan)
                     }
                 }
                 if (state.shopping) {
@@ -1332,6 +1350,9 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                 drawPath(path,cyan.copy(alpha=.5f),style=Stroke(width,cap=androidx.compose.ui.graphics.StrokeCap.Round))
             }
             val view = BenchView(p.yaw,p.pitch)
+            if(state.showLines && !state.running && !separating && p.measurements.isNotEmpty()) {
+                drawSavedLines(p.measurements,view,scale)
+            }
             if (dragging && !overBin) {
                 val highlight = Color(0xff63ffad)
                 val width = 1.dp.toPx()

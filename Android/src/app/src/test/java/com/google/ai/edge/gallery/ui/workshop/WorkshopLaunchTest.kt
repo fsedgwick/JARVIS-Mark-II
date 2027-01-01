@@ -68,4 +68,23 @@ class WorkshopLaunchTest {
         assertTrue(locked.command("Open Online Measurements",voice=true))
         assertFalse(locked.measuring)
     }
+    @Test fun lineOverlayIsOptInAndDoesNotChangeSavedMeasurements()=runBlocking {
+        val state=WorkshopState(ProjectLibrary(folder.root.resolve("lines")),this){true}
+        state.visible=true
+        state.toggleLines()
+        assertFalse(state.showLines)
+        val line=DimensionLine(Vertex(0f,0f,0f),Vertex(1f,0f,0f))
+        val scene=Project(parts=arm(),measurements=listOf(LineGroup("Length","Top",listOf(line))))
+        state.project=scene
+        state.explode=true
+        state.toggleLines()
+        assertTrue(state.showLines)
+        assertFalse(state.explode)
+        state.toggleLines()
+        assertFalse(state.showLines)
+        state.toggleLines()
+        state.visible=false
+        assertFalse(state.showLines)
+        assertEquals(scene,state.project)
+    }
 }
