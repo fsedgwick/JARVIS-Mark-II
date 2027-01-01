@@ -17,6 +17,15 @@ internal data class Face(val index: Int, val vertices: List<Vertex>, val shade: 
     }
 }
 
+// Unit rim samples are identical across all pieces, camera poses and simulation frames.
+private fun rimSamples(n:Int)=List(n) { j ->
+    val angle=(2*PI*j/n + if(n==4) PI/4 else 0.0).toFloat()
+    Vertex(sin(angle),0f,cos(angle))
+}
+private val squareRim=rimSamples(4)
+private val hardwareRim=rimSamples(12)
+private val roundRim=rimSamples(20)
+
 // Orthographic camera. Project the same polygons for drawing and touch picking.
 internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> = emptyMap(), meshes: Map<Int,List<Part>> = emptyMap()): List<Face> {
     val ax = Math.toRadians(pitch.toDouble()).toFloat()
@@ -88,13 +97,15 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
             fun ring(i: Int, ratio: Float = 1f): List<Vertex> {
                 val angle = PI.toFloat() * (i.toFloat()/rings - .5f)
                 val r = if (sphere) cos(angle).coerceAtLeast(.001f) else if (cube) sqrt(2f) else 1f
+                val rim = when(segments) { 4 -> squareRim; 12 -> hardwareRim; else -> roundRim }
+                val radius = if (taper && i == rings) 0f else r*ratio
+                val y=sin(angle)
                 return List(segments) { j ->
-                    val theta = (2*PI*j / segments + if (cube) PI/4 else 0.0).toFloat()
-                    val radius = if (taper && i == rings) 0f else r*ratio
-                    point(sin(theta)*radius, sin(angle), cos(theta)*radius)
+                    point(rim[j].x*radius,y,rim[j].z*radius)
                 }
             }
-            var bottom = ring(0)
+            val baseRing = ring(0)
+            var bottom = baseRing
             for (i in 1..rings) {
                 val top = ring(i)
                 for (j in bottom.indices) {
@@ -106,7 +117,7 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
             if (hollow) {
                 val lower = ring(0,.6f)
                 val upper = ring(1,.6f)
-                val outer = ring(0)
+                val outer = baseRing
                 for (j in lower.indices) {
                     val k = (j+1)%segments
                     quad(lower[k],lower[j],upper[j],upper[k])
@@ -116,7 +127,7 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
             } else if (!sphere) {
                 for (sign in listOf(-1,1)) {
                     if (taper && sign == 1) continue
-                    val rim = if (sign == 1) bottom else ring(0).reversed()
+                    val rim = if (sign == 1) bottom else baseRing.asReversed()
                     val centre = point(0f,sign.toFloat(),0f)
                     if (cube) quad(rim[0], rim[1], rim[2], rim[3])
                     else for (j in rim.indices) {

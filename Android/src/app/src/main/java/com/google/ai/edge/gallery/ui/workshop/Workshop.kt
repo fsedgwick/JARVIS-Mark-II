@@ -1097,6 +1097,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
         }
     }
     var trace by remember { mutableStateOf(emptyList<Offset>()) }
+    var manipulating by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var alignment by remember { mutableStateOf<SnapResult?>(null) }
     var overBin by remember { mutableStateOf(false) }
@@ -1147,6 +1148,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                             if (event.changes.count { it.pressed } > 1) orbit = true
                             val delta = touch-down.position
                             if (orbit || delta.getDistance() > viewConfiguration.touchSlop) moved = true
+                            if(moved) manipulating=true
                             if (carving && !orbit && moved) {
                                 if (!ended && (touch-trace.last()).getDistance()>=2.dp.toPx()) {
                                     val x=(touch.x-size.width/2f)/scale
@@ -1210,6 +1212,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                         }
                     } finally {
                         trace=emptyList()
+                        manipulating=false
                         alignment = null
                         dragging = false
                         overBin = false
@@ -1265,6 +1268,7 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
             }
             val path=Path()
             val wireframe=state.wireframe
+            val lightPass=state.speaking && (manipulating || time!=null || (separating && separation!=state.spreadAmount) || motion!=null)
             val normalStroke=Stroke(1f)
             val selectedStroke=Stroke(1.4f)
             val glowStroke=Stroke(3.dp.toPx())
@@ -1284,14 +1288,14 @@ private fun Viewport(state: WorkshopState, modifier: Modifier) {
                     face.tint==part.colour) 1f else face.shade
                 val selected = face.index == p.selected
                 if(wireframe) {
-                    drawPath(path,cyan.copy(alpha=.05f))
-                    if(selected) drawPath(path,cyan.copy(.12f),style=glowStroke)
+                    if(!lightPass) drawPath(path,cyan.copy(alpha=.05f))
+                    if(selected && !lightPass) drawPath(path,cyan.copy(.12f),style=glowStroke)
                     drawPath(path,if(selected) Color(0xffffbc68) else cyan.copy(alpha=.56f),
                         style=if(selected) selectedWireStroke else wireStroke)
                     return@forEach
                 }
                 drawPath(path, Color(rgb.red*shade, rgb.green*shade, rgb.blue*shade))
-                if (part.carving==null) drawPath(path, if (selected) cyan.copy(alpha = if (part.shape == "Cube") .9f else .24f)
+                if (part.carving==null && (selected || !lightPass)) drawPath(path, if (selected) cyan.copy(alpha = if (part.shape == "Cube") .9f else .24f)
                     else rgb.copy(alpha = .34f), style = if(selected) selectedStroke else normalStroke)
             }
             if(!state.running && p.current!=null && !dragging) {

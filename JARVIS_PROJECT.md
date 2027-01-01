@@ -347,3 +347,9 @@ Standalone Workshop build commands now save a separate named project. Prefixes a
 ### Version 70 • Launch Workshop before routing design requests
 
 Direct build and design commands from Home or Chatbot open the editor before model matching. This includes unfamiliar designs and references to recent discussion. The Workshop dialog is independent of the hidden chat layout. Ordinary how-to questions stay in chat. Locked devices require unlocking and repeating the request. Test with Workshop closed between requests, including an unfamiliar design, to check real speech transcription.
+
+### Version 71 • Voice recognition and rendering during playback
+
+Hands-free recognition requests up to four alternatives and supplies public Workshop vocabulary on API 33+ where supported. Only known term confusions with a matching alternative and unchanged surrounding text can be substituted. Project commands, manual dictation and the playback interruption listener bypass alternative selection. Engines may ignore hints or return a single result.
+
+Workshop speech skips invisible word highlighting and the interruption listener skips mic meter updates during playback. While speaking and moving, the model uses fewer decorative drawing passes. Static detail returns after motion. Reuse rim samples and base vertices across projections. Verify lag, real transcripts and “Jarvis stop” on hardware.

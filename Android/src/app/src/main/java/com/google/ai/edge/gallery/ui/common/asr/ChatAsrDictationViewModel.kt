@@ -24,6 +24,7 @@ import com.google.ai.edge.gallery.services.asr.AsrServiceError
 import com.google.ai.edge.gallery.services.asr.AsrServiceProvider
 import com.google.ai.edge.gallery.services.asr.runDictationSession
 import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackController
+import com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -150,7 +151,13 @@ constructor(
             activeService = it
             _uiState.value = ChatAsrDictationUiState(isDictating = true)
           },
-          onAmplitudeChanged = { level -> _uiState.update { it.copy(audioLevel = level) } },
+          onAmplitudeChanged = { level ->
+            // Stop detection uses transcripts. Restore the meter as soon as playback stops.
+            if (id == sessionId && (playbackFilter == null ||
+                ttsPlaybackController.playbackState.value != TtsPlaybackState.PLAYING)) {
+              _uiState.update { it.copy(audioLevel = level) }
+            }
+          },
           onTranscriptChanged = { text ->
             if (id == sessionId) {
               transcript = playbackFilter?.invoke(text) ?: text

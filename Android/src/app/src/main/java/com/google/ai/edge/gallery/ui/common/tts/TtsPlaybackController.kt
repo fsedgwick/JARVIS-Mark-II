@@ -1082,7 +1082,8 @@ internal constructor(
         ?: TtsModelIdentifier.ANDROID_NATIVE
     _currentSentenceIndex.value = index
     _currentWordIndex.value =
-      if (_currentWordIndex.value != null || isWordHighlightModel(selectedModelId)) 0 else null
+      if (_activeMessageId.value?.startsWith("bench-") == true) null
+      else if (_currentWordIndex.value != null || isWordHighlightModel(selectedModelId)) 0 else null
     _playbackState.value = TtsPlaybackState.PLAYING
     _isExpanded.value = true
 
@@ -1190,7 +1191,7 @@ internal constructor(
             withContext(audioDispatcher) {
               playPcmStream(
                 pcm = prefetched.chunks.receiveAsFlow(),
-                wordTimestamps = prefetched.wordTimestamps,
+                wordTimestamps = if (_activeMessageId.value?.startsWith("bench-") == true) emptyList() else prefetched.wordTimestamps,
                 sentenceIndex = index,
                 generation = generation,
                 onSynthesisFinished = {
@@ -1214,7 +1215,7 @@ internal constructor(
               withContext(audioDispatcher) {
                 playPcmStream(
                   pcm = output.flow,
-                  wordTimestamps = output.wordTimestamps,
+                  wordTimestamps = if (_activeMessageId.value?.startsWith("bench-") == true) emptyList() else output.wordTimestamps,
                   sentenceIndex = index,
                   generation = generation,
                   onSynthesisFinished = {
@@ -1647,6 +1648,8 @@ pcm.collect { data ->
     keepInitialZeroWhileEmpty: Boolean = false,
   ): Int {
     if (generation != playbackGeneration) return highWaterWordIndex
+    // Workshop speech has no chat bubble to highlight.
+    if (_activeMessageId.value?.startsWith("bench-") == true) return highWaterWordIndex
     val timestamps = wordTimestamps.toList()
     if (timestamps.isEmpty()) {
       if (
