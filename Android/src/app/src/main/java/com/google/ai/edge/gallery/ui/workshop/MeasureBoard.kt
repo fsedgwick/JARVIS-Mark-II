@@ -80,7 +80,7 @@ internal fun fitBoard(faces: List<Face>, size: IntSize): BoardFit? {
 }
 
 @Composable
-private fun BoardButton(label: String, active: Boolean=false, click: ()->Unit) {
+internal fun BoardButton(label: String, active: Boolean=false, click: ()->Unit) {
     val shape = RoundedCornerShape(12.dp)
     Box(Modifier.defaultMinSize(54.dp,48.dp).background(if(active) ice else Color(0xff0b2539),shape)
         .border(1.dp,ice.copy(.32f),shape).clickable(onClick=click).padding(10.dp), Alignment.Center) {
@@ -112,6 +112,7 @@ internal fun MeasureBoard(close: ()->Unit) {
     var drawn by drafts.getOrPut(view) { mutableStateOf(emptyList()) }
     var picked by selections.getOrPut(view) { mutableStateOf(emptySet()) }
     var moving by remember { mutableStateOf(false) }
+    var rotating by remember(selected) { mutableStateOf(false) }
     var camera by remember(selected,view,size) { mutableStateOf(BoardCamera()) }
     val faces by key(selected,view) { produceState<List<Face>?>(null,selected,view) {
         value = null
@@ -428,6 +429,7 @@ internal fun MeasureBoard(close: ()->Unit) {
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 BoardButton("Measure",!moving && !cursor) { moving=false; cursor=false; active=null }
                 BoardButton("Move",moving) { moving=true; cursor=false; active=null }
+                BoardButton("Rotate",rotating) { if(selected!=null) rotating=true }
                 BoardButton("Fit") { camera=BoardCamera() }
                 listOf("Top","Front","Side").forEach { BoardButton(it,it==view) { view=it } }
                 if(!cursor) BoardButton("Undo") {
@@ -435,6 +437,11 @@ internal fun MeasureBoard(close: ()->Unit) {
                 }
                 if(!cursor) BoardButton("Clear") { marks=null; drawn=emptyList(); picked=emptySet() }
             }
+        }
+        if(rotating) selected?.second?.let { model ->
+            val visible=groups.filter { it.name !in hidden }
+            val draft=if(pending.isEmpty()) emptyList() else listOf(LineGroup("Draft",view,pending))
+            RotationPreview(model,visible+draft,unit) { rotating=false }
         }
         if(leaving) androidx.compose.material3.AlertDialog(
             onDismissRequest={ leaving=false },

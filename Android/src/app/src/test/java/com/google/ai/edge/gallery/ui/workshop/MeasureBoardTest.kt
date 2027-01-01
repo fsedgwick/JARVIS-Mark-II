@@ -144,4 +144,14 @@ class MeasureBoardTest {
         assertEquals(1f,next.second.y,.001f)
         assertEquals(0f,((next.second-next.first)-(segment.second-segment.first)).getDistance(),.001f)
     }
+    @Test fun orbitProjectsLineAndModelTogether() {
+        val angle=Orbit(0f,0f).drag(Offset(150f,0f),300f)
+        assertEquals(90f,angle.yaw,.001f)
+        val camera=BenchView(angle.yaw,angle.pitch)
+        val face=model.copy(yaw=angle.yaw,pitch=angle.pitch).faces().first()
+        val point=face.vertices.first()
+        val v=worldPoint("Side",Offset(point.x,point.y),point.z)
+        assertEquals(0f,(camera.project(v.x,v.y,v.z)-Offset(point.x,point.y)).getDistance(),.001f)
+        assertEquals(90f,angle.drag(Offset(0f,-150f),300f).pitch,.001f)
+    }
 }

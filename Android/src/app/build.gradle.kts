@@ -36,8 +36,8 @@ android {
   applicationId = "com.jarvis.markii"
     minSdk = 31
     targetSdk = 37
-    versionCode = 78
-    versionName = "1.0.43"
+    versionCode = 79
+    versionName = "1.0.44"
 
     // Needed for HuggingFace auth workflows.
     // Use the scheme of the "Redirect URLs" in HuggingFace app.

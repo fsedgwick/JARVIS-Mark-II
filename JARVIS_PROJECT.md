@@ -385,3 +385,7 @@ Endpoint snapping uses projected bounds of each part and straight-axis alignment
 ### Version 78 • Measuring board snap feedback
 
 Snap on is the default. Drag near a projected part boundary or up to 72 dp alongside the part. The tool acquires an edge within 24 dp. Green guides and Locked show the matched axes. When drawing or resizing, a captured edge holds through 36 dp of overshoot while it remains the nearest side of that part. Drag farther to release. Moving a whole line with the cursor aligns its closest endpoints without changing its size. Snap off allows free positioning. These guides use projected part bounds.
+
+### Version 79 • Rotate
+
+Includes version 78 snapping. Choose Rotate on the measuring board to inspect the whole project from any angle. Drag one finger to orbit, use two to pan and pinch, and tap Fit to reset. Visible saved groups and the active view’s draft rotate with the model. Back to board restores the original flat view for measuring. This temporary camera does not modify Workshop geometry or stored dimensions.
