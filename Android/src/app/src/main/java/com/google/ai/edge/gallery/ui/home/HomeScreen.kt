@@ -180,13 +180,6 @@ fun HomeScreen(
                 modelManagerViewModel.readFirebaseAnalytics(),
             modelManagerViewModel = modelManagerViewModel,
             launcherTools = {
-                val tabletContext=LocalContext.current
-                Text("Tablet controls",style=MaterialTheme.typography.titleMedium)
-                Text("Try “Go home”, “Scroll down”, “Tap Search” or focus a text field and say “Type hello”. Dictation does not press Send.",style=MaterialTheme.typography.bodySmall)
-                Text("Say “Open YouTube” or “Volume down”. For Back, Home, scrolling, tapping and typing, enable JARVIS Tablet Controls in Android Accessibility settings.",style=MaterialTheme.typography.bodySmall)
-                Text("This allows reading the active screen on command and acting in other apps. Screen text stays on your tablet. Nearby voices can control an unlocked tablet. Turn the service off in Accessibility to revoke access.",style=MaterialTheme.typography.bodySmall)
-                TextButton(onClick={ tabletContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility settings") }
-                HorizontalDivider()
                 Text("Models & audio",style=MaterialTheme.typography.titleMedium)
                 if(uiState.loadingModelAllowlist) CircularProgressIndicator()
                 setup?.invoke()

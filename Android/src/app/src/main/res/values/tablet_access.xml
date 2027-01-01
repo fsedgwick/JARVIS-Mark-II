@@ -1,4 +1,0 @@
-<resources>
-    <string name="tablet_access_label">JARVIS Tablet Controls</string>
-    <string name="tablet_access_description">Optional voice navigation. When you ask to scroll, tap a supported button or dictate, JARVIS reads the active screen locally and performs one action. Screen content is not saved or sent to AI. Nearby voices can issue commands on an unlocked tablet. Disable here at any time.</string>
-</resources>

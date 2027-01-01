@@ -79,7 +79,7 @@ internal fun Project.questionPrompt(title: String, question: String, previous: S
     appendLine("Question: ${question.take(1000)}")
 }
 
-internal suspend fun workshopInference(model: Model, prompt: String, tokens: Int = 512): String = withContext(Dispatchers.Default) {
+internal suspend fun workshopInference(model: Model, prompt: String): String = withContext(Dispatchers.Default) {
     val answer = CompletableDeferred<String>()
     val buffer = StringBuilder()
     LlmChatModelHelper.runInference(
@@ -89,7 +89,7 @@ internal suspend fun workshopInference(model: Model, prompt: String, tokens: Int
             if (done) answer.complete(buffer.toString())
         }, cleanUpListener={}, onError={ answer.complete("") },
         coroutineScope=this, responseJsonSchema=null,
-        extraContext=mapOf("aicore_ephemeral_inference" to "true", EXTRA_CONTEXT_MAX_OUTPUT_TOKENS to tokens.toString())
+        extraContext=mapOf("aicore_ephemeral_inference" to "true", EXTRA_CONTEXT_MAX_OUTPUT_TOKENS to "512")
     )
     answer.await()
 }

@@ -354,14 +354,8 @@ Hands-free recognition requests up to four alternatives and supplies public Work
 
 Workshop speech skips invisible word highlighting and the interruption listener skips mic meter updates during playback. While speaking and moving, the model uses fewer decorative drawing passes. Static detail returns after motion. Reuse rim samples and base vertices across projections. Verify lag, real transcripts and “Jarvis stop” on hardware.
 
-### Version 72 • Voice tablet controls
+### Deferred tablet controls and voice documents
 
-Unlocked hands-free commands run before chat or Workshop, with editor and project phrases reserved. “Open YouTube” resolves an exact launcher label, “Set media volume to 40 percent” adjusts music volume. Android may block background app launches. The optional JARVIS Tablet Controls Accessibility service enables Back, Home, Recents, scroll up/down, taps on supported visible navigation labels and dictation in a focused editable field. Enable or revoke through JARVIS Settings → Open Accessibility settings → Installed apps. Android must grant access manually. Nearby voices may issue commands. The service ignores window events, inspects the active window only for direct requests, does not persist screen data and does not send it to the model. Speech may still appear in the existing voice overlay.
+Version 71 is the active baseline. Leave versions 72 and 73 deferred until the user explicitly asks to retry. A download warning about access was reported. Confirm the exact warning before retrying and keep Android protections enabled. Future releases should use version codes above 73.
 
-The first release runs one command at a time. It has no autonomous agent loop, arbitrary coordinate tapping or Send action. Text insertion rejects protected fields and nonempty selections. Some apps do not expose accessible labels or controls. Verify app switching, background wake service, permission setup, typing and scrolling on the tablet. Emulator smoke tests verify registration without granting Accessibility.
-
-### Version 73 • Voice documents
-
-On an unlocked tablet, say “Open Word and write a 500 word essay on bees”, “Create a new file called Notes”, “Create a text file called Shopping saying Buy milk”, or “Save your last answer as a Word document called Bees”. Files are new entries under My Files → Downloads → JARVIS. Android handles duplicate names. No Accessibility or broad storage permission is needed. Word documents open via a read grant to Word, Microsoft 365 or a compatible viewer. Background launches may be blocked and editing may require Save a copy.
-
-Generation uses the local model for essays, reports, stories and articles (1–800 requested words, default 500). Length is approximate and output may be incomplete. Check drafts for accuracy. No web research or automatic sharing. “Last answer” uses the latest assistant text in the active model chat. Test actual storage, app handoff and voice recognition on hardware.
+Recover tablet commands and optional Accessibility navigation from 4dce0a76, then Word drafts and text file creation from 434831dd. Review permissions separately. Creating new documents in Downloads via MediaStore can be offered independently of Accessibility. Preserve the current signing key and model storage.
