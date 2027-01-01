@@ -1,8 +1,10 @@
 package com.google.ai.edge.gallery.ui.workshop
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.withTransform
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -47,6 +50,22 @@ internal data class BoardFit(val width: Float, val height: Float, val scale: Flo
     }
 }
 
+internal data class BoardCamera(val pan: Offset = Offset.Zero, val zoom: Float = 1f) {
+    fun transform(focus: Offset, delta: Offset, factor: Float, size: IntSize, fit: BoardFit): BoardCamera {
+        val next = (zoom * factor).coerceIn(.35f, 8f)
+        val offset = focus + delta - (focus - pan) * (next / zoom)
+        fun limit(value: Float, board: Int, extent: Float, start: Float): Float {
+            val length = extent * fit.scale * next
+            val margin = min(length * .5f, board * .12f)
+            return value.coerceIn(margin - length - start * next, board - margin - start * next)
+        }
+        return BoardCamera(Offset(limit(offset.x,size.width,fit.width,fit.origin.x),
+            limit(offset.y,size.height,fit.height,fit.origin.y)),next)
+    }
+
+    fun applyTo(fit: BoardFit) = fit.copy(origin=fit.origin*zoom+pan, scale=fit.scale*zoom)
+}
+
 // The projection is orthographic. Keep both axes in scene units until display.
 internal fun fitBoard(faces: List<Face>, size: IntSize): BoardFit? {
     if (faces.isEmpty() || size.width<=0 || size.height<=0) return null
@@ -76,6 +95,8 @@ internal fun MeasureBoard(close: ()->Unit) {
     var view by remember { mutableStateOf("Top") }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var marks by remember(selected,view) { mutableStateOf<Pair<Offset,Offset>?>(null) }
+    var moving by remember { mutableStateOf(false) }
+    var camera by remember(selected,view,size) { mutableStateOf(BoardCamera()) }
     val faces by produceState<List<Face>?>(null,selected,view) {
         value = null
         val project = selected?.second ?: return@produceState
@@ -119,29 +140,48 @@ internal fun MeasureBoard(close: ()->Unit) {
                             else -> "No geometry in this view"
                         },color=ice,modifier=Modifier.padding(20.dp))
                     } else {
-                        Canvas(Modifier.fillMaxSize().pointerInput(fit,selected,view) {
+                        Canvas(Modifier.fillMaxSize().clipToBounds().pointerInput(fit,selected,view,moving) {
                             awaitEachGesture {
                                 val down=awaitFirstDown()
                                 down.consume()
-                                val start=fit.pick(down.position,8.dp.toPx())
-                                marks=start to start
-                                do {
-                                    val change=awaitPointerEvent().changes.firstOrNull { it.id==down.id } ?: break
-                                    marks=start to fit.pick(change.position,8.dp.toPx())
-                                    change.consume()
-                                } while(change.pressed)
+                                val original=marks
+                                val start=camera.applyTo(fit).pick(down.position,8.dp.toPx())
+                                var navigating=moving
+                                while (true) {
+                                    val event=awaitPointerEvent()
+                                    if (!navigating && event.changes.count { it.pressed } >= 2) {
+                                        navigating=true
+                                        marks=original
+                                    }
+                                    if (navigating) {
+                                        val focus=event.calculateCentroid(useCurrent=false)
+                                        if (focus.isSpecified) camera=camera.transform(focus,event.calculatePan(),
+                                            event.calculateZoom(),size,fit)
+                                    } else {
+                                        val change=event.changes.first { it.id==down.id }
+                                        marks=start to camera.applyTo(fit).pick(change.position,8.dp.toPx())
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                    if (event.changes.none { it.pressed }) break
+                                }
                             }
                         }) {
-                            val outline=Stroke(1.dp.toPx())
-                            for(path in paths) {
-                                drawPath(path,ice.copy(.055f))
-                                drawPath(path,ice.copy(.52f),style=outline)
+                            val current=camera.applyTo(fit)
+                            val outline=Stroke(1.dp.toPx()/camera.zoom)
+                            withTransform({
+                                translate(camera.pan.x,camera.pan.y)
+                                scale(camera.zoom,camera.zoom,Offset.Zero)
+                            }) {
+                                for(path in paths) {
+                                    drawPath(path,ice.copy(.055f))
+                                    drawPath(path,ice.copy(.52f),style=outline)
+                                }
                             }
-                            drawRect(ice.copy(.4f),fit.origin,Size(fit.width*fit.scale,fit.height*fit.scale),
+                            drawRect(ice.copy(.4f),current.origin,Size(current.width*current.scale,current.height*current.scale),
                                 style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(10f,8f))))
                             marks?.let { (start,end) ->
-                                val a=fit.screen(start)
-                                val b=fit.screen(end)
+                                val a=current.screen(start)
+                                val b=current.screen(end)
                                 val corner=Offset(b.x,a.y)
                                 val gold=Color(0xffffce7a)
                                 drawLine(gold,a,corner,2.dp.toPx())
@@ -149,6 +189,32 @@ internal fun MeasureBoard(close: ()->Unit) {
                                 drawLine(Color.White,a,b,1.dp.toPx())
                                 drawCircle(gold,5.dp.toPx(),a)
                                 drawCircle(gold,5.dp.toPx(),b)
+                                val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    textSize=14.sp.toPx()
+                                    textAlign=android.graphics.Paint.Align.CENTER
+                                    color=android.graphics.Color.WHITE
+                                }
+                                fun ruler(from: Offset, to: Offset, mm: Float, horizontal: Boolean) {
+                                    val length=(to-from).getDistance()
+                                    if(length<4.dp.toPx()) return
+                                    val normal=if(horizontal) Offset(0f,1f) else Offset(1f,0f)
+                                    val divisions=(length/12.dp.toPx()).toInt().coerceIn(1,100)
+                                    for(i in 0..divisions) {
+                                        val tick=from+(to-from)*(i.toFloat()/divisions)
+                                        drawLine(gold,tick,tick+normal*(if(i%5==0) 9.dp else 5.dp).toPx(),1.dp.toPx())
+                                    }
+                                    val label=unit.display(mm)
+                                    val half=paint.measureText(label)/2+9.dp.toPx()
+                                    val h=paint.textSize*.9f
+                                    val mid=(from+to)/2f
+                                    val x=(mid.x+if(horizontal) 0f else half+12.dp.toPx()).coerceIn(half,max(half,this.size.width-half))
+                                    val y=(mid.y-if(horizontal) h+8.dp.toPx() else 0f).coerceIn(h,max(h,this.size.height-h))
+                                    drawRoundRect(Color(0xff125486),Offset(x-half,y-h),Size(half*2,h*2),
+                                        androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
+                                    drawContext.canvas.nativeCanvas.drawText(label,x,y-(paint.ascent()+paint.descent())/2,paint)
+                                }
+                                ruler(a,corner,abs(end.x-start.x)*MM,true)
+                                ruler(corner,b,abs(end.y-start.y)*MM,false)
                             }
                         }
                     }
@@ -162,9 +228,12 @@ internal fun MeasureBoard(close: ()->Unit) {
                 fun read(v:Float)=unit.display(abs(v)*MM)
                 Text((if(marks==null) "Overall" else "Selection")+"   •   Length ↔ ${read(span.x)}    Width ↕ ${read(span.y)}    Diagonal ${read(span.getDistance())}",
                     color=Color.White,fontSize=17.sp)
-                Text("Drag to measure  •  Snaps to dashed edges",color=ice,fontSize=13.sp)
+                Text(if(moving) "Drag to move  •  Pinch to zoom" else "Drag to measure  •  Two fingers to move or zoom",color=ice,fontSize=13.sp)
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                BoardButton("Measure",!moving) { moving=false }
+                BoardButton("Move",moving) { moving=true }
+                BoardButton("Fit") { camera=BoardCamera() }
                 listOf("Top","Front","Side").forEach { BoardButton(it,it==view) { view=it } }
                 BoardButton("Clear") { marks=null }
             }
@@ -188,6 +257,7 @@ internal fun MeasureBoard(close: ()->Unit) {
                     LazyColumn(Modifier.weight(1f,fill=false)) {
                         items(projects.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)) { name ->
                             Text(name,Modifier.fillMaxWidth().clickable {
+                                camera=BoardCamera()
                                 selected=name to projects.getValue(name)
                                 marks=null
                                 picker=false

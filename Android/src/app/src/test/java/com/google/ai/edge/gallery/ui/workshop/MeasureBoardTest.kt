@@ -27,4 +27,19 @@ class MeasureBoardTest {
         assertEquals("125 mm",Metric.MM.display(125f))
         assertNull(fitBoard(emptyList(),IntSize(600,600)))
     }
+    @Test fun panZoomAndPickStayAligned() {
+        val size=IntSize(900,600)
+        val fit=fitBoard(model.copy(yaw=0f,pitch=0f).faces(),size)!!
+        val point=Offset(.8f,.6f)
+        val focus=fit.screen(point)
+        val delta=Offset(35f,-20f)
+        val camera=BoardCamera().transform(focus,delta,2f,size,fit)
+        val moved=camera.applyTo(fit)
+        assertEquals(0f,(focus+delta-moved.screen(point)).getDistance(),.001f)
+        assertEquals(0f,(point-moved.pick(focus+delta,2f)).getDistance(),.001f)
+        assertEquals(fit.width,moved.width,0f)
+        val edge=camera.transform(focus,Offset(10000f,-10000f),1f,size,fit).applyTo(fit)
+        assertTrue(edge.origin.x<size.width && edge.screen(Offset(0f,edge.height)).y>0f)
+        assertEquals(fit,BoardCamera().applyTo(fit))
+    }
 }

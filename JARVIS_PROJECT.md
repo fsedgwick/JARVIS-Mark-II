@@ -365,3 +365,7 @@ Recover tablet commands and optional Accessibility navigation from 4dce0a76, the
 Applications → Online Measuring Tool → Projects reads saved Workshop designs locally, even without Gemma. No extra permissions or network connection. Top, Front and Side show orthographic projections of the rendered mesh. One scene unit is 50 mm. Overall spans follow the dashed bounds. Drag to measure horizontal length, vertical width and straight-line distance in that plane. Endpoints snap within 8 dp of the outer bounds. Clear restores overall readings. M, CM and MM convert existing selections. Mesh approximations and finger placement affect precision. This measures digital geometry only.
 
 Versions 72–73 remain deferred. Version 74 builds on version 71.
+
+### Version 75 • Measuring board navigation
+
+Choose Move to drag a whole project with one finger. Two fingers pan and pinch in either mode. Fit resets the view. Measurements stay in model coordinates and move with the displayed design. Measure shows dimension badges along the two axes with evenly divided guide ticks. The view is temporary and never changes saved Workshop geometry.
