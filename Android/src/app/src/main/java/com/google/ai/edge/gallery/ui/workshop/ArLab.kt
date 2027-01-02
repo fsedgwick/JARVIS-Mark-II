@@ -54,16 +54,19 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
     var projects by remember { mutableStateOf(emptyMap<String,Project>()) }
     var records by remember { mutableStateOf(emptyList<String>()) }
     var title by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf(Project()) }
+    var model by remember { mutableStateOf(requireNotNull(Project().generate("arm"))) }
+    var drawer by remember { mutableStateOf(false) }
+    var focus by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(LabMode.Virtual) }
     var panel by remember { mutableStateOf("") }
-    var trial by remember { mutableStateOf(Trial.Gravity) }
+    var trial by remember { mutableStateOf(Trial.Motors) }
     var settings by remember { mutableStateOf(Conditions()) }
     var result by remember { mutableStateOf<LabResult?>(null) }
     var playing by remember { mutableStateOf(false) }
     var slow by remember { mutableStateOf(false) }
     var explode by remember { mutableStateOf(false) }
-    var wire by remember { mutableStateOf(true) }
+    var wire by remember { mutableStateOf(false) }
+    var hands by remember { mutableStateOf(false) }
     var move by remember { mutableStateOf(false) }
     var picked by remember { mutableIntStateOf(-1) }
     var reset by remember { mutableIntStateOf(0) }
@@ -87,6 +90,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
             return notice("Choose a saved Workshop project.",voice)
         }
         clear()
+        drawer=false
         title=key
         model=projects.getValue(key)
         panel=""
@@ -116,6 +120,8 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                 val computed=withContext(Dispatchers.Default) { snapshot.evaluateLab(kind,conditions) }
                 if(ticket==generation) {
                     result=computed
+                    drawer=true
+                    focus=false
                     playing=kind.animated
                     val summary=if(kind==Trial.Structure && conditions.load==0f)
                         "Set an extra load to check bending stress."
@@ -131,7 +137,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
         val report=result ?: return notice("Run a test first.",voice)
         if(saving) return
         saving=true
-        val entry="$title • ${trial.title} estimate\n${Date()}\n${report.text}"
+        val entry="${title.ifBlank { "Demo arm" }} • ${trial.title} estimate\n${Date()}\n${report.text}"
         scope.launch {
             try {
                 records=withContext(Dispatchers.IO) { history.save(entry) }
@@ -148,15 +154,25 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
         state.act(WorkshopAction("open",title))
         close()
     }
+    fun operate(action:WorkshopAction,voice:Boolean=false) {
+        val (next,feedback)=model.copy(selected=picked).joint(action)
+        clear()
+        explode=false
+        model=next
+        notice(feedback,voice)
+    }
     val handler by rememberUpdatedState<(String)->Unit> { body ->
+        val joint=motionCommand(body)?.takeIf { it.verb in setOf("lift","swing","grip","drive") }
         when {
+            joint!=null -> operate(joint,true)
             body in listOf("close augmented reality","close ar lab","go home") -> close()
             body.startsWith("load ") -> load(body.removePrefix("load ").removePrefix("my ").removePrefix("project "),true)
             body in listOf("place it on my desk","place it on the desk","place it on the table","place it here") -> {
-                mode=LabMode.Camera
+                mode=LabMode.AR
                 move=true
-                notice("Camera overlay. Tap the screen to place the model.",true)
+                notice("Scan the desk and tap the surface.",true)
             }
+            body=="turn off hand tracking" -> hands=false
             body.startsWith("pause") -> playing=false
             body.startsWith("resume") -> playing=result?.simulation!=null
             body.startsWith("save") && ("test" in body || "result" in body) -> save(true)
@@ -169,80 +185,141 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
         state.labCommand={ handler(it) }
         onDispose { state.labCommand=null }
     }
-    Dialog(close,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xff020b16)).safeDrawingPadding().padding(10.dp),
-            verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                BoardButton("Home") { close() }
-                Box(Modifier.weight(1f)) {
-                    LabRow {
-                        LabMode.entries.forEach { m ->
-                            BoardButton(m.name,mode==m) {
-                                mode=m
-                                move=false
-                                explode=m==LabMode.Inspection
-                                if(explode) { playing=false; picked=-1 }
+    val demo=title.isBlank()
+    val name=if(demo) "Robotic arm  /  Demo" else title
+    val summary=remember(model) { "${model.parts.size} PARTS   /   ${model.total.fmt()} g\n${model.extents}" }
+    Dialog({ if(panel.isNotEmpty()) panel="" else if(drawer) drawer=false else close() },properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        Box(Modifier.fillMaxSize().background(Color(0xff020b16)).safeDrawingPadding()) {
+            val isolated=if(mode==LabMode.Inspection && explode) model.parts.getOrNull(picked) else null
+            key(title,reset,isolated) {
+                if(isolated!=null) LabStage(Project(listOf(isolated)),mode,move,false,wire,
+                    -1,null,false,false,focus,hands) { picked=-1 }
+                else LabStage(model,mode,move,explode,wire,picked,result?.simulation,playing,slow,focus,hands) { picked=it }
+            }
+            if(!focus) {
+                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xee020c19),Color.Transparent)))
+                    .padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    HudKey("Home") { close() }
+                    Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
+                        LabRow {
+                            LabMode.entries.forEach { m ->
+                                HudKey(if(m==LabMode.AR) "AR • 1:1" else m.name,mode==m) {
+                                    mode=m
+                                    panel=""
+                                    drawer=false
+                                    move=false
+                                    explode=m==LabMode.Inspection
+                                    if(explode) { playing=false; picked=-1 }
+                                }
+                            }
+                            HudKey("History") { panel="History" }
+                            HudKey("Workshop") { workshop() }
+                        }
+                    }
+                    HudKey("Projects",true) { panel="Projects" }
+                }
+                Column(Modifier.padding(start=16.dp,top=76.dp).widthIn(max=230.dp).glass().padding(12.dp)) {
+                    Text("JARVIS   /   AR WORKSHOP",color=accent,letterSpacing=2.sp,fontSize=12.sp)
+                    Text(name,color=Color.White,fontSize=18.sp,maxLines=1)
+                    Text(summary,color=Color(0xffb6e6ff),fontSize=12.sp,lineHeight=18.sp)
+                    model.parts.getOrNull(picked)?.let {
+                        Text("${it.name}  /  ${it.material}\n${it.grams.fmt()} g\n${dimensions(it.width,it.height,it.depth)}",color=Color.Yellow,fontSize=13.sp)
+                    }
+                    if(message.isNotBlank()) Text(message,color=accent,fontSize=12.sp,maxLines=3)
+                }
+                Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass().padding(5.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    HudKey("Run simulation",true) { runTest(trial) }
+                    HudKey("${trial.title}  ▴",drawer) { panel=""; drawer=!drawer }
+                    Box(Modifier.weight(1f,fill=false)) {
+                        LabRow {
+                            if(result?.simulation!=null) {
+                                HudKey(if(playing) "Pause" else "Resume") { playing=!playing; explode=false }
+                                HudKey("¼ speed",slow) { slow=!slow }
+                            }
+                            HudKey(if(move) "Rotate" else "Move",move) { move=!move }
+                            if(mode==LabMode.AR || mode==LabMode.Camera) HudKey("Hands",hands) { hands=!hands }
+                            HudKey("Parts",panel=="Parts") { drawer=false; panel=if(panel=="Parts") "" else "Parts" }
+                            HudKey("X-ray",wire) { wire=!wire }
+                            HudKey("Explode",explode) { explode=!explode; playing=false; picked=-1 }
+                            HudKey("Reset") {
+                                model=projects[title] ?: requireNotNull(Project().generate("arm"))
+                                clear(); reset++; picked=-1; explode=false; move=false; slow=false; settings=Conditions()
                             }
                         }
-                        BoardButton("History") { panel="History" }
-                        BoardButton("Workshop") { workshop() }
                     }
-                }
-                BoardButton("Projects",true) { panel="Projects" }
-            }
-            LabRow {
-                Trial.entries.forEach { kind ->
-                    BoardButton(kind.title,kind==trial) { clear(); trial=kind }
                 }
             }
-            Row(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    val isolated=if(mode==LabMode.Inspection && explode) model.parts.getOrNull(picked) else null
-                    key(title,mode,reset,isolated) {
-                        if(isolated!=null) LabStage(Project(listOf(isolated)),mode,move,false,wire,
-                            -1,null,false,false) { picked=-1 }
-                        else LabStage(model,mode,move,explode,wire,picked,result?.simulation,playing,slow) { picked=it }
+            HudKey(if(focus) "Show HUD" else "Focus",focus,Modifier.align(Alignment.TopEnd).padding(top=76.dp,end=12.dp)) {
+                panel=""
+                focus=!focus
+                drawer=false
+            }
+            androidx.compose.animation.AnimatedVisibility(drawer,Modifier.align(Alignment.CenterEnd),
+                enter=androidx.compose.animation.slideInHorizontally { it },
+                exit=androidx.compose.animation.slideOutHorizontally { it }) {
+                Column(Modifier.padding(top=66.dp,bottom=82.dp,end=10.dp).width(310.dp).fillMaxHeight()
+                    .glass().padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("TESTS  /  ESTIMATES",Modifier.weight(1f),color=accent,letterSpacing=1.sp)
+                        HudKey("Hide") { drawer=false }
                     }
-                    if(title.isBlank()) Box(Modifier.align(Alignment.Center)) { BoardButton("Choose a project") { panel="Projects" } }
-                }
-                Column(Modifier.fillMaxWidth(.32f).fillMaxHeight().deck()
-                    .verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Text(title.ifBlank { "J.A.R.V.I.S.  /  LAB" },color=accent,fontSize=19.sp)
-                    Text("ESTIMATES ONLY",color=Color(0xffffbb77),fontSize=12.sp)
-                    if(message.isNotBlank()) Text(message,color=accent)
-                    model.parts.getOrNull(picked)?.let {
-                        Text("${it.name} • ${it.material}\n${it.grams.fmt()} g\n${dimensions(it.width,it.height,it.depth)}",color=Color.Yellow)
-                    }
-                    if(result!=null) {
-                        BoardButton("Save results") { save() }
-                        Text(result!!.text,color=Color.White)
-                    } else if(model.parts.isNotEmpty()) {
-                        Text("${model.total.fmt()} g\n${model.extents}\nOrange • centre of mass",color=Color.White)
-                    }
-                    LabControls(trial,settings) { clear(); settings=it }
-                    if(mode==LabMode.Inspection) {
-                        BoardButton("All parts",picked<0) { picked=-1; explode=true; playing=false }
-                        model.parts.forEachIndexed { i,p ->
-                            BoardButton(p.name,picked==i) { picked=i; explode=true; playing=false }
+                    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        result?.let {
+                            HudKey("Save results") { save() }
+                            Text(it.text,color=Color.White,fontSize=14.sp)
+                        }
+                        Trial.entries.chunked(2).forEach { pair ->
+                            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                pair.forEach { kind ->
+                                    HudKey(kind.title,kind==trial,Modifier.weight(1f)) { clear(); trial=kind }
+                                }
+                            }
+                        }
+                        LabControls(trial,settings) { clear(); settings=it }
+                        if(mode==LabMode.Inspection) {
+                            HudKey("All parts",picked<0) { picked=-1; explode=true; playing=false }
+                            model.parts.forEachIndexed { i,p ->
+                                HudKey(p.name,picked==i) { picked=i; explode=true; playing=false }
+                            }
                         }
                     }
                 }
             }
-            LabRow {
-                BoardButton("Run simulation",true) { runTest(trial) }
-                if(result?.simulation!=null) {
-                    BoardButton(if(playing) "Pause" else "Resume") { playing=!playing; explode=false }
-                    BoardButton("¼ speed",slow) { slow=!slow }
-                }
-                BoardButton(if(move) "Rotate" else "Move",move) { move=!move }
-                BoardButton("X-ray",wire) { wire=!wire }
-                BoardButton("Explode",explode) { explode=!explode; playing=false }
-                BoardButton("Reset") {
-                    clear(); reset++; picked=-1; explode=false; move=false; slow=false; settings=Conditions()
+            if(panel=="Parts") Column(Modifier.align(Alignment.CenterEnd).padding(top=68.dp,bottom=82.dp,end=8.dp)
+                .width(244.dp).glass().padding(8.dp)) {
+                HudKey("Hide parts") { panel="" }
+                LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        if(model.parts.any { it.role()=="Elbow" }) item {
+                            Column {
+                                Row {
+                                    HudKey("Raise") { operate(WorkshopAction("lift",amount=15f)) }
+                                    HudKey("Lower") { operate(WorkshopAction("lift",amount=-15f)) }
+                                }
+                                Row {
+                                    HudKey("Left") { operate(WorkshopAction("swing",amount=15f)) }
+                                    HudKey("Right") { operate(WorkshopAction("swing",amount=-15f)) }
+                                }
+                            }
+                        }
+                        if(model.parts.any { it.role()=="Wrist" || it.shape=="Claw" }) item {
+                            Row {
+                                HudKey("Open claw") { operate(WorkshopAction("grip","open")) }
+                                HudKey("Close claw") { operate(WorkshopAction("grip","close")) }
+                            }
+                        }
+                        if(model.parts.getOrNull(picked)?.shape in drives) item {
+                            HudKey("Turn drive") { operate(WorkshopAction("drive",amount=45f)) }
+                        }
+                        items(model.parts.size) { i ->
+                            val part=model.parts[i]
+                            HudKey("${part.name}  /  ${part.material}",i==picked) { picked=i; panel="" }
+                        }
+
                 }
             }
         }
-        if(panel.isNotEmpty()) AlertDialog(onDismissRequest={panel=""},title={Text(panel)},
+        if(panel.isNotEmpty() && panel!="Parts") AlertDialog(onDismissRequest={panel=""},title={Text(panel)},
             confirmButton={ TextButton(onClick={panel=""}) { Text("Close") } },
             text={
                 LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -277,5 +354,18 @@ private fun LabControls(trial:Trial,c:Conditions,change:(Conditions)->Unit) {
     if(trial==Trial.Temperature) {
         control("Temperature °C",c.temperature,-40f..120f) { c.copy(temperature=it) }
         control("Expansion µm/m·K",c.expansion,0f..200f) { c.copy(expansion=it) }
+    }
+}
+
+private fun Modifier.glass()=background(Color(0xe0061829),androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+    .border(1.dp,accent.copy(.35f),androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+
+@Composable
+internal fun HudKey(label:String,active:Boolean=false,modifier:Modifier=Modifier,click:()->Unit) {
+    val shape=androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    Box(modifier.heightIn(min=48.dp).background(if(active) accent else Color(0xd9082336),shape)
+        .border(1.dp,accent.copy(.35f),shape).clickable(onClick=click).padding(horizontal=12.dp,vertical=6.dp),
+        contentAlignment=Alignment.Center) {
+        Text(label,color=if(active) Color(0xff001529) else Color(0xffc5f7ff),fontSize=14.sp,maxLines=1)
     }
 }

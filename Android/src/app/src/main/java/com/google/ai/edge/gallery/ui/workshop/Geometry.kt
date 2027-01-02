@@ -27,7 +27,7 @@ private val hardwareRim=rimSamples(12)
 private val roundRim=rimSamples(20)
 
 // Orthographic camera. Project the same polygons for drawing and touch picking.
-internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> = emptyMap(), meshes: Map<Int,List<Part>> = emptyMap()): List<Face> {
+internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> = emptyMap(), meshes: Map<Int,List<Part>> = emptyMap(), allSides:Boolean=false): List<Face> {
     val ax = Math.toRadians(pitch.toDouble()).toFloat()
     val ay = Math.toRadians(yaw.toDouble()).toFloat()
     val cy = cos(ay); val sy = sin(ay); val cx = cos(ax); val sx = sin(ax)
@@ -64,7 +64,7 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
                 val ux = b.x-a.x; val uy = b.y-a.y; val uz = b.z-a.z
                 val vx = d.x-a.x; val vy = d.y-a.y; val vz = d.z-a.z
                 val nx = uy*vz-uz*vy; val ny = uz*vx-ux*vz; val nz = ux*vy-uy*vx
-                if (nz >= 0f) return
+                if (!allSides && nz >= 0f) return
                 val light = (nx*.45f + ny*.7f - nz*.55f) / sqrt(nx*nx + ny*ny + nz*nz)
                 val shade=(.48f + light*.5f).coerceIn(.28f,1f)
                 if (cutters==null) faces += Face(index,original,shade,piece.colour)

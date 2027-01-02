@@ -36,8 +36,8 @@ android {
   applicationId = "com.jarvis.markii"
     minSdk = 31
     targetSdk = 37
-    versionCode = 84
-    versionName = "1.0.49"
+    versionCode = 85
+    versionName = "1.0.50"
 
     // Needed for HuggingFace auth workflows.
     // Use the scheme of the "Redirect URLs" in HuggingFace app.
@@ -77,6 +77,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.google.ar:core:1.48.0")
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)

@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.conflate
 import com.google.ai.edge.gallery.ui.common.LiveCameraView
 import com.google.ai.edge.gallery.ui.common.LiveCameraFrameMode
 
-internal enum class LabMode { Virtual, Camera, Inspection }
+internal enum class LabMode { Virtual, AR, Camera, Inspection }
 
 internal fun ScaleFrame.calibrated(span:Float):ScaleFrame {
     val next=span*MM/100f
@@ -30,7 +30,7 @@ internal fun ScaleFrame.calibrated(span:Float):ScaleFrame {
 
 @Composable
 internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wire:Boolean,
-    picked:Int,sim:Simulation?,playing:Boolean,slow:Boolean,select:(Int)->Unit) {
+    picked:Int,sim:Simulation?,playing:Boolean,slow:Boolean,focus:Boolean,hands:Boolean,select:(Int)->Unit) {
     var orbit by remember { mutableStateOf(Orbit()) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -39,9 +39,11 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
     var measuring by remember(bounds) { mutableStateOf(false) }
     var first by remember(bounds) { mutableStateOf<Offset?>(null) }
     var seconds by remember(sim) { mutableFloatStateOf(0f) }
-    var failed by remember { mutableStateOf(false) }
+    var failed by remember(mode) { mutableStateOf(false) }
     var rest by remember { mutableStateOf(emptyList<Face>()) }
     var faces by remember { mutableStateOf(emptyList<Face>()) }
+    val spread by androidx.compose.animation.core.animateFloatAsState(if(explode) 1f else 0f,
+        animationSpec=androidx.compose.animation.core.tween(460),label="Component spread")
     val cog=remember(model) { if(model.total>0) model.centre() else null }
     val rate by rememberUpdatedState(if(slow) .25f else 1f)
     LaunchedEffect(playing,sim,explode) {
@@ -54,33 +56,77 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             last=now
         }
     }
+    if(mode==LabMode.AR) {
+        DeskStage(model,move,wire,picked,sim,seconds,focus,hands,explode,select)
+        return
+    }
     LaunchedEffect(model,sim,explode) {
-        var previous:Orbit?=null
-        snapshotFlow { orbit to seconds }.conflate().collect { (angle,time) ->
+        var previous:Pair<Orbit,Float>?=null
+        snapshotFlow { (orbit to spread) to seconds }.conflate().collect { (pose,time) ->
+            val (angle,fraction)=pose
             val scene=(sim?.scene ?: model).copy(yaw=angle.yaw,pitch=angle.pitch)
-            val base=if(explode) scene.exploded() else scene
-            if(previous!=angle) {
+            val base=scene.spread(fraction)
+            if(previous!=pose) {
                 rest=withContext(Dispatchers.Default) { base.faces() }
-                previous=angle
+                previous=pose
             }
-            faces=if(sim==null || explode) rest else withContext(Dispatchers.Default) {
+            faces=if(sim==null || explode || fraction>0) rest else withContext(Dispatchers.Default) {
                 (if(scene.hasFreeArm()) scene.previewArms(time) else scene).faces(time)
             }
         }
+    }
+    val context=androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var tracker by remember { mutableStateOf<LabHands?>(null) }
+    var handHint by remember { mutableStateOf("") }
+    var cursor by remember { mutableStateOf<Pinch?>(null) }
+    var cameraSize by remember { mutableStateOf(IntSize.Zero) }
+    DisposableEffect(mode,hands) {
+        val worker=if(mode==LabMode.Camera && hands) LabHands(context) { handHint=it } else null
+        tracker=worker
+        onDispose { worker?.close(); tracker=null; cursor=null }
     }
     val frame=remember(rest,bounds,pan,zoom,span) {
         scaleFrame(rest,bounds,pan,zoom)?.let { if(span>0) it.calibrated(span) else it }
     }?.copy(faces=faces)
     val latest by rememberUpdatedState(frame)
     val choose by rememberUpdatedState(select)
+    LaunchedEffect(tracker,bounds,cameraSize) {
+        val worker=tracker ?: return@LaunchedEffect
+        if(cameraSize.width==0) return@LaunchedEffect
+        val w=cameraSize.width.toFloat()
+        val h=cameraSize.height.toFloat()
+        val scale=maxOf(bounds.width/w,bounds.height/h)
+        var last:Offset?=null
+        while(isActive) {
+            val pinch=worker.latest
+            val pos=pinch?.let {
+                Offset(bounds.width*.5f+(it.point.x-.5f)*w*scale,bounds.height*.5f+(it.point.y-.5f)*h*scale)
+            }
+            cursor=if(pos!=null) pinch.copy(point=pos) else null
+            if(pos==null || !pinch.closed) last=null
+            else if(last!=null) { pan+=pos-last; last=pos }
+            else if(latest?.pick(pos)!=null) last=pos
+            delay(33)
+        }
+    }
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { bounds=it }) {
+        LaunchedEffect(mode,focus) {
+            if(focus || mode!=LabMode.Camera) { first=null; measuring=false }
+            if(mode!=LabMode.Camera) span=0f
+        }
         if(mode==LabMode.Camera && !failed) LiveCameraView(
             modifier=Modifier.fillMaxSize(),
-            frameMode=LiveCameraFrameMode.Gpu(),
+            frameMode=if(hands) LiveCameraFrameMode.Cpu else LiveCameraFrameMode.Gpu(),
+            onBitmap={ bitmap,proxy ->
+                try {
+                    cameraSize=IntSize(bitmap.width,bitmap.height)
+                    tracker?.offer { bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888,false) }
+                } finally { proxy.close() }
+            },
             cameraSelector=androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA,
             onError={ failed=true },
             permissionDeniedContent={ Text("Camera permission needed • switch to Virtual",color=Color.White) })
-        Canvas(Modifier.fillMaxSize().pointerInput(move,measuring,bounds) {
+        Canvas(Modifier.fillMaxSize().pointerInput(move,measuring,bounds,mode) {
             awaitEachGesture {
                 val down=awaitFirstDown()
                 var dragged=false
@@ -115,13 +161,9 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                 }
             }
         }) {
-            if(mode!=LabMode.Camera || failed) {
-                drawRect(Brush.radialGradient(listOf(Color(0xff103453),Color(0xff020b16))))
-                val step=32.dp.toPx()
-                for(i in 0..(size.width/step).toInt())
-                    drawLine(accent.copy(.09f),Offset(i*step,0f),Offset(i*step,size.height))
-                for(i in 0..(size.height/step).toInt())
-                    drawLine(accent.copy(.09f),Offset(0f,i*step),Offset(size.width,i*step))
+            labFloor(mode==LabMode.Camera && !failed)
+            if(!explode && frame!=null && span==0f) {
+                emitter(pan+Offset(center.x,size.height*.79f),size.minDimension*.34f*zoom)
             }
             val path=Path()
             val edge=Stroke(1.dp.toPx())
@@ -139,9 +181,12 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                         wire -> accent
                         else -> Color(colours[face.tint ?: part.colour] ?: 0xff29dfff)
                     }
-                    if(wire) drawPath(path,tint.copy(.065f))
+                    if(wire) {
+                        drawPath(path,lerp(Color(0xff043a73),tint,face.shade*.74f).copy(.10f+.22f*face.shade))
+                        if(f.faces.size<1600) drawPath(path,tint.copy(.11f),style=Stroke(3.dp.toPx()))
+                    }
                     else drawPath(path,lerp(Color.Black,tint,face.shade.coerceIn(.25f,1f)))
-                    drawPath(path,tint.copy(if(wire) .68f else .3f),style=edge)
+                    drawPath(path,if(wire) lerp(tint,Color.White,face.shade*.5f).copy(.36f+face.shade*.53f) else tint.copy(.3f),style=edge)
                 }
                 if(!explode && sim==null && cog!=null) {
                     val at=f.origin+BenchView(orbit.yaw,orbit.pitch).project(cog.x,cog.y,cog.z)*f.scale
@@ -149,10 +194,11 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                     drawCircle(Color(0xffff9955),4.dp.toPx(),at)
                 }
             }
+            cursor?.let { drawCircle(if(it.closed) Color.Yellow else accent,12.dp.toPx(),it.point,style=Stroke(3.dp.toPx())) }
             first?.let { drawCircle(Color.Yellow,5.dp.toPx(),it) }
         }
-        if(mode==LabMode.Camera) {
-            BoardButton(if(measuring) "Cancel" else "100 mm reference",measuring) {
+        if(mode==LabMode.Camera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
+            HudKey(if(measuring) "Cancel" else "100 mm reference",measuring) {
                 measuring=!measuring
                 first=null
             }
@@ -165,6 +211,6 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             move -> "Tap to place • drag to move"
             else -> "Drag to orbit • pinch to zoom • tap a part"
         }
-        Text(hint,Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(.76f)).padding(6.dp),color=accent)
+        if(!focus || measuring) Text(hint+(if(hands && mode==LabMode.Camera) " • $handHint" else ""),Modifier.align(Alignment.BottomCenter).padding(bottom=84.dp).background(Color.Black.copy(.76f)).padding(6.dp),color=accent)
     }
 }

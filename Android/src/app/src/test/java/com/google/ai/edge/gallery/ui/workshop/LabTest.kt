@@ -6,6 +6,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LabTest {
+    @Test fun trackedProjectionUsesMetresAndPerspective() {
+        val model=Project(listOf(Part("Cube",x=3f,y=7f,width=2f,height=2f,depth=2f)))
+        val base=model.footprint()
+        assertEquals(6f,base.floor,0f)
+        val matrix=FloatArray(16)
+        matrix[0]=1f; matrix[5]=1f; matrix[11]=-1f; matrix[15]=1f
+        val lens=DeskLens(matrix,IntSize(1000,1000),base,0f)
+        assertEquals(500f,lens.point(Vertex(3f,-6f,0f))!!.x,.001f)
+        assertEquals(450f,lens.point(Vertex(3f,-8f,0f))!!.y,.001f)
+        assertEquals(550f,lens.point(Vertex(5f,-6f,0f))!!.x,.001f)
+        assertNull(lens.point(Vertex(3f,-6f,30f)))
+        val faces=lens.faces(model.copy(yaw=0f,pitch=0f).faces(allSides=true))
+        assertTrue(faces.any { it.contains(500f,480f) })
+    }
+    @Test fun palmRelativePinchHasReleaseHysteresis() {
+        assertTrue(pinchDistance(.2f,false))
+        assertFalse(pinchDistance(.5f,false))
+        assertTrue(pinchDistance(.5f,true))
+        assertFalse(pinchDistance(.8f,true))
+    }
+    @Test fun demoMechanismsRespond() {
+        val scene=requireNotNull(Project().generate("arm"))
+        for(request in listOf("raise the arm","move arm left","close the claw")) {
+            val next=scene.joint(requireNotNull(motionCommand(request))).first
+            assertNotEquals(request,scene.parts,next.parts)
+        }
+    }
+    @Test fun spreadOnlyMovesDemoGeometry() {
+        val arm=requireNotNull(Project().generate("arm"))
+        assertSame(arm,arm.spread(0f))
+        assertEquals(arm.exploded(),arm.spread(1f))
+        val mid=arm.spread(.5f)
+        assertEquals(arm.total,mid.total,0f)
+        assertEquals(arm.links,mid.links)
+        assertNotEquals(arm.parts,mid.parts)
+        assertTrue(mid.faces().isNotEmpty())
+    }
     private val cube=Project(listOf(Part("Block",material="Oak")))
     @Test fun referenceKeepsBaseAndMapsMillimetres() {
         val view=scaleFrame(cube.copy(yaw=0f,pitch=0f).faces(),IntSize(800,600),Offset.Zero,1f)!!
