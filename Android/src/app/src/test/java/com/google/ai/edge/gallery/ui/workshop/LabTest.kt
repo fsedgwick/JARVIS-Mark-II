@@ -6,6 +6,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LabTest {
+    @Test fun placementsTrackVisibleLandmarksOnly() {
+        val points=List(33) { Offset(it*18f,it*26f) }
+        for(site in bodySites) {
+            assertNotNull(site,bodyFit(site,points))
+            assertNull(site,bodyFit(site,List(33){null}))
+        }
+        assertEquals(points[0],bodyFit("Wrist",points)!!.centre)
+        assertEquals(points[11],bodyFit("Left Shoulder",points)!!.centre)
+        assertEquals(points[12],bodyFit("Left Shoulder",points,true)!!.centre)
+        assertNull(bodyFit("Wrist",points.mapIndexed { i,p -> if(i==9) null else p }))
+    }
+
+    @Test fun placementSurvivesProjectSaveAndOldProjectsStayFree() {
+        val file=java.io.File.createTempFile("fit",".json")
+        try {
+            file.writeText("""{"Old":{}}""")
+            val library=ProjectLibrary(file)
+            library.save("New",Project(bodyPlacement="Right Shin"))
+            val saved=library.read()
+            assertEquals("",saved.getValue("Old").bodyPlacement)
+            assertEquals("Right Shin",saved.getValue("New").bodyPlacement)
+        } finally { file.delete() }
+    }
     @Test fun handFilterDampsTremorWithoutDelayingReleaseOrLargeMoves() {
         val filter=PinchFilter()
         val start=Pinch(Offset(.5f,.5f),true)

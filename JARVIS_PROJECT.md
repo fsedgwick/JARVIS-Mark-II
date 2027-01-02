@@ -445,3 +445,7 @@ The view selector beside Home switches between Virtual, AR, Rear, Front and Insp
 ### Version 89 • Gesture control and hologram view
 Front or Rear → Hands → Tools → Hologram → Focus. With Interact off, pinch over the model to drag, pinch beside it to orbit, then open to release. Enable Interact for individual parts. Front mirrors the camera. These are screen overlays. Use AR 1:1 for tracked placement.
 Continuous MediaPipe video tracking, smaller frames, adaptive filtering, GPU preview and cached drag rendering aim to reduce delay. Check latency, framing and gestures on the tablet in good light.
+
+### Version 90 • Project body placement
+Workshop → Body placement → choose target → save project. Opening a tagged project in AR uses Rear unless a manual camera is already selected. Front uses a mirrored view. Try on follows one visible hand (Hand/Wrist) or a visible body area via MediaPipe Pose Landmarker Lite. Google model files download once on demand. Images are processed on device. Disable Try on for normal placement. Hands, X-ray and Interact leave fitting mode.
+This is a screen overlay with estimated size and in-plane rotation. Pinch the screen to adjust scale and drag to orbit. No depth occlusion or exact physical sizing. Test camera alignment, model downloads and latency on tablet.

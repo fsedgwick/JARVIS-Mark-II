@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.*
@@ -32,7 +33,7 @@ internal fun ScaleFrame.calibrated(span:Float):ScaleFrame {
 
 @Composable
 internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wire:Boolean,
-    picked:Int,sim:Simulation?,playing:Boolean,slow:Boolean,focus:Boolean,hands:Boolean,grip:LabGrip?,hologram:Boolean,select:(Int)->Unit) {
+    picked:Int,sim:Simulation?,playing:Boolean,slow:Boolean,focus:Boolean,hands:Boolean,grip:LabGrip?,hologram:Boolean,fitting:Boolean=false,select:(Int)->Unit) {
     var orbit by remember { mutableStateOf(Orbit()) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -82,20 +83,47 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
     var handHint by remember { mutableStateOf("") }
     var cursor by remember { mutableStateOf<Pinch?>(null) }
     var cameraSize by remember { mutableStateOf(IntSize.Zero) }
-    DisposableEffect(mode,hands) {
-        val worker=if(mode.manualCamera && hands) LabHands(context) { handHint=it } else null
+    val tracking=hands || fitting
+    var fit by remember(mode,fitting,model.bodyPlacement) { mutableStateOf<BodyFit?>(null) }
+    var fitZoom by remember { mutableFloatStateOf(1f) }
+    DisposableEffect(mode,hands,fitting,model.bodyPlacement) {
+        val worker=if(mode.manualCamera && tracking) LabHands(context,fitting && !model.bodyPlacement.usesHand()) { handHint=it } else null
         tracker=worker
         onDispose { worker?.close(); tracker=null; cursor=null }
+    }
+    LaunchedEffect(tracker,bounds,cameraSize,fitting) {
+        fit=null
+        if(!fitting || cameraSize.width==0 || bounds.width==0) return@LaunchedEffect
+        val w=cameraSize.width.toFloat()
+        val h=cameraSize.height.toFloat()
+        val ratio=maxOf(bounds.width/w,bounds.height/h)
+        tracker?.landmarks?.collect { list ->
+            val screen=list.map { p -> p?.let {
+                Offset(bounds.width*.5f+(it.x-.5f)*w*ratio,bounds.height*.5f+(it.y-.5f)*h*ratio)
+            } }
+            fit=bodyFit(model.bodyPlacement,screen,mode==LabMode.Front)?.smooth(fit)
+        }
     }
     val fixed=remember(grip) { rest }
     // Translating a fitted image needs only a draw offset, not a new depth pass.
     // Retain full-scene rasterisation for zoomed or calibrated designs to avoid clipping.
     val translated=zoom<=1f && span==0f && !wire
     val offset=if(translated) pan else Offset.Zero
-    val viewport=pan-offset
-    val frame=remember(rest,bounds,viewport,zoom,span,grip,faces) {
-        scaleFrame(if(grip!=null && fixed.isNotEmpty()) fixed else rest,bounds,viewport,zoom)?.let {
-            (if(span>0) it.calibrated(span) else it).copy(faces=faces)
+    val viewport=if(fitting) Offset.Zero else pan-offset
+    val frame=remember(rest,bounds,viewport,zoom,span,grip,faces,fitting) {
+        scaleFrame(if(grip!=null && fixed.isNotEmpty()) fixed else rest,bounds,viewport,if(fitting) 1f else zoom)?.let {
+            (if(span>0 && !fitting) it.calibrated(span) else it).copy(faces=faces)
+        }
+    }
+    val extent=remember(frame,fitting) {
+        if(!fitting || frame==null) null else {
+            val vertices=frame.faces.flatMap { it.vertices }
+            if(vertices.isEmpty()) null else {
+                val left=vertices.minOf { it.x }
+                val right=vertices.maxOf { it.x }
+                val centre=Offset((left+right)/2f,(vertices.minOf { it.y }+vertices.maxOf { it.y })/2f)
+                (frame.origin+centre*frame.scale) to ((right-left)*frame.scale).coerceAtLeast(1f)
+            }
         }
     }
     val solid=rememberSurface(if(wire) null else frame,model,bounds,picked,hologram)
@@ -108,7 +136,8 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         val bitmap=surface
         return if(bitmap!=null) bitmap.hit(at) else latest?.pick(at)
     }
-    LaunchedEffect(tracker,bounds,cameraSize,grip) {
+    LaunchedEffect(tracker,bounds,cameraSize,grip,fitting) {
+        if(fitting) return@LaunchedEffect
         val worker=tracker ?: return@LaunchedEffect
         if(cameraSize.width==0) return@LaunchedEffect
         val w=cameraSize.width.toFloat()
@@ -130,13 +159,14 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         }
     }
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { bounds=it }) {
-        LaunchedEffect(mode,focus) {
+        LaunchedEffect(mode,focus,fitting) {
+            if(fitting) { measuring=false; first=null }
             if(focus || !mode.manualCamera) { first=null; measuring=false }
             if(!mode.manualCamera) span=0f
         }
         if(mode.manualCamera && !failed) LiveCameraView(
             modifier=Modifier.fillMaxSize(),
-            frameMode=LiveCameraFrameMode.Gpu(analyseFrames=hands),
+            frameMode=LiveCameraFrameMode.Gpu(analyseFrames=tracking),
             analysisReady={ tracker?.ready==true },
             onBitmap={ bitmap,proxy ->
                 try {
@@ -153,7 +183,14 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                 else androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA,
             onError={ failed=true },
             permissionDeniedContent={ Text("Camera permission needed • switch to Virtual",color=Color.White) })
-        Canvas(Modifier.fillMaxSize().pointerInput(move,measuring,bounds,mode) {
+        Canvas(Modifier.fillMaxSize().pointerInput(move,measuring,bounds,mode,fitting) {
+            if(fitting) {
+                detectTransformGestures { _,delta,factor,_ ->
+                    fitZoom=(fitZoom*factor).coerceIn(.2f,5f)
+                    orbit=orbit.drag(delta,minOf(size.width,size.height).coerceAtLeast(1).toFloat())
+                }
+                return@pointerInput
+            }
             awaitEachGesture {
                 val down=awaitFirstDown()
                 var dragged=false
@@ -194,6 +231,17 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             }
         }) {
             labFloor(mode.manualCamera && !failed)
+            if(fitting) {
+                val placement=fit ?: return@Canvas
+                val (pivot,width)=extent ?: return@Canvas
+                val factor=placement.width*fitZoom/width
+                if(solid!=null) withTransform({
+                    translate(placement.centre.x-pivot.x,placement.centre.y-pivot.y)
+                    rotate(placement.angle,pivot)
+                    scale(factor,factor,pivot)
+                }) { drawImage(solid.bitmap,dstSize=bounds) }
+                return@Canvas
+            }
             if(!explode && frame!=null && span==0f) {
                 val foot=pan+Offset(center.x,size.height*.79f)
                 if(!mode.manualCamera) emitter(foot,size.minDimension*.34f*zoom)
@@ -232,7 +280,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             }
             InteractionLayer(grip,cursor) { hit(it) }
         }
-        if(grip==null && mode.manualCamera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
+        if(!fitting && grip==null && mode.manualCamera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
             HudKey(if(measuring) "Cancel" else "100 mm reference",measuring,Modifier.background(Color(0xcc061824),androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) {
                 measuring=!measuring
                 first=null
@@ -242,12 +290,17 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             failed -> "Camera unavailable • virtual fallback"
             grip!=null -> "Interact • press or pinch, pull and release"
             measuring -> "Tap two points 100 mm apart in the same plane"
+            fitting -> model.bodyPlacement+" • "+when {
+                fit!=null -> "Tracking • pinch screen for size • drag to rotate"
+                handHint.startsWith("Pinch") -> "Show your hand and wrist"
+                else -> handHint
+            }
             hands && mode.manualCamera -> "Pinch model to move • pinch beside it to rotate"
             mode.manualCamera -> (if(mode==LabMode.Front) "Front" else "Rear")+" • tap empty space to place • screen overlay • "+if(span>0) "${span.toInt()} px / 100 mm" else "fit to view"
             sim!=null && !explode -> "${seconds.fmt()} s • simulation"
             move -> "Tap to place • drag to move"
             else -> "Drag to orbit • pinch to zoom • tap a part"
         }
-        if(!focus || measuring) Text(hint+(if(hands && mode.manualCamera) " • $handHint" else ""),Modifier.align(Alignment.BottomCenter).padding(bottom=84.dp).background(Color.Black.copy(.76f)).padding(6.dp),color=accent)
+        if(!focus || measuring || (fitting && fit==null)) Text(hint+(if(hands && mode.manualCamera) " • $handHint" else ""),Modifier.align(Alignment.BottomCenter).padding(bottom=84.dp).background(Color.Black.copy(.76f)).padding(6.dp),color=accent)
     }
 }

@@ -1,6 +1,7 @@
 package com.google.ai.edge.gallery.ui.workshop
 
 import android.content.Context
+import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import android.os.SystemClock
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -64,10 +65,12 @@ internal class PinchFilter {
 }
 
 // Only the model file is downloaded. Recognition runs locally on a single worker.
-internal class LabHands(context:Context,private val status:(String)->Unit) {
+internal class LabHands(context:Context,private val poseMode:Boolean=false,private val status:(String)->Unit) {
     private val executor=Executors.newSingleThreadExecutor()
     private val busy=AtomicBoolean(true)
     private var detector:HandLandmarker?=null
+    private var pose:PoseLandmarker?=null
+    val landmarks=MutableStateFlow<List<Offset?>>(emptyList())
     private val filter=PinchFilter()
     val samples=MutableStateFlow<Pinch?>(null)
     val latest:Pinch? get()=samples.value
@@ -76,10 +79,11 @@ internal class LabHands(context:Context,private val status:(String)->Unit) {
     init {
         executor.execute {
             try {
-                val file=File(context.noBackupFilesDir,"lab-hand-v1.task")
+                val kind=if(poseMode) "pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite" else "hand_landmarker/hand_landmarker/float16/1/hand_landmarker"
+                val file=File(context.noBackupFilesDir,if(poseMode) "lab-pose-v1.task" else "lab-hand-v1.task")
                 if(!file.isFile) {
-                    status("Downloading Google hand model…")
-                    val connection=URL("https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task").openConnection()
+                    status("Downloading tracking model…")
+                    val connection=URL("https://storage.googleapis.com/mediapipe-models/$kind.task").openConnection()
                     connection.connectTimeout=15000
                     connection.readTimeout=20000
                     val temp=File.createTempFile("hand",".tmp",file.parentFile)
@@ -90,16 +94,19 @@ internal class LabHands(context:Context,private val status:(String)->Unit) {
                     } finally { temp.delete() }
                 }
                 val mapped=file.inputStream().use { it.channel.map(FileChannel.MapMode.READ_ONLY,0,file.length()) }
-                val options=HandLandmarker.HandLandmarkerOptions.builder()
-                    .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(mapped).build())
-                    .setRunningMode(RunningMode.VIDEO)
-                    .setNumHands(1)
-                    .build()
-                detector=HandLandmarker.createFromOptions(context,options)
-                status("Pinch over the model to lift • open to release")
+                val base=BaseOptions.builder().setModelAssetBuffer(mapped).build()
+                if(poseMode) {
+                    pose=PoseLandmarker.createFromOptions(context,PoseLandmarker.PoseLandmarkerOptions.builder()
+                        .setBaseOptions(base).setRunningMode(RunningMode.VIDEO).build())
+                    status("Step back so the camera sees your body")
+                } else {
+                    detector=HandLandmarker.createFromOptions(context,HandLandmarker.HandLandmarkerOptions.builder()
+                        .setBaseOptions(base).setRunningMode(RunningMode.VIDEO).setNumHands(1).build())
+                    status("Pinch over the model to lift • open to release")
+                }
                 busy.set(false)
             } catch(_:Exception) {
-                status("Hands unavailable • check internet and retry")
+                status("Tracking unavailable • check internet and retry")
             }
         }
     }
@@ -118,6 +125,13 @@ internal class LabHands(context:Context,private val status:(String)->Unit) {
         executor.execute {
             val image=BitmapImageBuilder(bitmap).build()
             try {
+                if(poseMode) {
+                    landmarks.value=pose?.detectForVideo(image,timestamp)?.landmarks()?.firstOrNull()?.map {
+                        if(it.visibility().orElse(1f)<.55f || it.presence().orElse(1f)<.55f) null
+                        else Offset(it.x(),it.y())
+                    }.orEmpty()
+                    return@execute
+                }
                 val points=detector?.detectForVideo(image,timestamp)?.landmarks()?.firstOrNull()
                 val raw=points?.let {
                     fun p(i:Int)=Offset(it[i].x()*bitmap.width,it[i].y()*bitmap.height)
@@ -125,10 +139,12 @@ internal class LabHands(context:Context,private val status:(String)->Unit) {
                     val gap=(p(4)-p(8)).getDistance()/(p(5)-p(17)).getDistance().coerceAtLeast(1f)
                     Pinch(Offset(tip.x/bitmap.width,tip.y/bitmap.height),pinchDistance(gap,latest?.closed==true),it.map { landmark -> Offset(landmark.x(),landmark.y()) })
                 }
+                landmarks.value=raw?.joints.orEmpty()
                 samples.value=filter.sample(raw,timestamp)
             } catch(_:Exception) {
                 samples.value=null
-                status("Hand detection interrupted")
+                landmarks.value=emptyList()
+                status("Tracking interrupted")
             } finally {
                 image.close()
                 bitmap.recycle()
@@ -138,7 +154,7 @@ internal class LabHands(context:Context,private val status:(String)->Unit) {
     }
     @Synchronized fun close() {
         stopped=true
-        executor.execute { detector?.close() }
+        executor.execute { detector?.close(); pose?.close() }
         executor.shutdown()
     }
 }

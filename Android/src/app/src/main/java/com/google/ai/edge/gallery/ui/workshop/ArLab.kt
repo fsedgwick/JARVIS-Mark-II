@@ -69,6 +69,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
     var hologram by remember { mutableStateOf(false) }
     var wire by remember { mutableStateOf(false) }
     var grip by remember { mutableStateOf<LabGrip?>(null) }
+    var fitting by remember { mutableStateOf(false) }
     var hands by remember { mutableStateOf(false) }
     var move by remember { mutableStateOf(false) }
     var picked by remember { mutableIntStateOf(-1) }
@@ -97,6 +98,14 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
         drawer=false
         title=key
         model=projects.getValue(key)
+        fitting=model.bodyPlacement in bodySites
+        if(fitting) {
+            move=false
+            if(!mode.manualCamera) mode=LabMode.Camera
+            hands=false
+            grip=null
+            wire=false
+        }
         panel=""
         picked=-1
         explode=false
@@ -177,7 +186,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                 move=true
                 notice("Scan the desk and tap the surface.",true)
             }
-            body=="turn off hand tracking" -> hands=false
+            body=="turn off hand tracking" -> { hands=false; fitting=false }
             body.startsWith("pause") -> playing=false
             body.startsWith("resume") -> playing=result?.simulation!=null
             body.startsWith("save") && ("test" in body || "result" in body) -> save(true)
@@ -199,7 +208,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
             key(title,reset,isolated) {
                 if(isolated!=null) LabStage(Project(listOf(isolated)),mode,move,false,wire,
                     -1,null,false,false,focus,hands,null,hologram) { picked=-1 }
-                else LabStage(model,mode,move,explode,wire,picked,result?.simulation,playing,slow,focus,hands,grip,hologram) { picked=it }
+                else LabStage(model,mode,move,explode,wire,picked,result?.simulation,playing,slow,focus,hands,grip,hologram,fitting && mode.manualCamera) { picked=it }
             }
             if(!focus) {
                 Row(Modifier.fillMaxWidth().padding(12.dp).glass().padding(horizontal=6.dp),
@@ -210,7 +219,14 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                         Text("JARVIS   /   AR WORKSHOP",color=accent,fontSize=11.sp,letterSpacing=2.sp,maxLines=1)
                         Text(name,color=Color.White,fontSize=16.sp,maxLines=1)
                     }
-                    if(mode==LabMode.AR || mode.manualCamera) HudKey("Hands",hands) { hands=!hands }
+                    if(mode.manualCamera && model.bodyPlacement in bodySites) HudKey("Try on",fitting) {
+                        fitting=!fitting
+                        hands=false
+                        grip=null
+                        wire=false
+                        move=false
+                    }
+                    if(mode==LabMode.AR || mode.manualCamera) HudKey("Hands",hands) { fitting=false; hands=!hands }
                     HudKey("Projects") { panel="Projects" }
                 }
                 if(tools || picked>=0 || message.isNotBlank()) {
@@ -225,6 +241,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                 Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass().padding(5.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                     HudKey("Interact",grip!=null) {
+                        fitting=false
                         if(grip!=null) { grip=null; message="" }
                         else {
                             clear()
@@ -237,7 +254,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                     }
                     Box(Modifier.weight(1f,fill=false)) {
                         LabRow {
-                            HudKey(if(move) "Rotate" else "Move",move) { grip=null; move=!move }
+                            HudKey(if(move) "Rotate" else "Move",move) { fitting=false; grip=null; move=!move }
                             HudKey("Parts",panel=="Parts") { grip=null; drawer=false; panel=if(panel=="Parts") "" else "Parts" }
                             if(result?.simulation!=null) HudKey(if(playing) "Pause" else "Resume",playing) { playing=!playing; explode=false }
                             else HudKey("Run simulation",true) { runTest(trial) }
@@ -249,7 +266,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                 if(tools) Box(Modifier.align(Alignment.BottomCenter).padding(bottom=148.dp).glass()) {
                     LabRow {
                         HudKey("Hologram",hologram) { hologram=!hologram; wire=false }
-                        HudKey("X-ray",wire) { wire=!wire; hologram=false }
+                        HudKey("X-ray",wire) { fitting=false; wire=!wire; hologram=false }
                         HudKey("Explode",explode) { grip=null; explode=!explode; playing=false; picked=-1 }
                         HudKey("¼ speed",slow) { slow=!slow }
                         HudKey("History") { panel="History" }
@@ -343,7 +360,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                                 LabMode.Front -> "Front   /   Mirror"
                                 else -> m.name
                             },mode==m,Modifier.fillMaxWidth()) {
-                                grip=null; mode=m; panel=""; drawer=false; tools=false; move=false
+                                grip=null; mode=m; fitting=m.manualCamera && model.bodyPlacement in bodySites && !hands; if(fitting) wire=false; panel=""; drawer=false; tools=false; move=false
                                 explode=m==LabMode.Inspection
                                 if(explode) { playing=false; picked=-1 }
                             }
