@@ -142,6 +142,7 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
             val phase = if (seconds!=null && drive!=null) seconds*drive.speed/100f else null
             (meshes[index] ?: part.mesh(phase)).forEachIndexed { i,piece -> render(piece,cut=i !in moving) }
         } else render(part)
+        if(part.kit=="Powered#demo") part.demoTrim().forEach { render(it,cut=false) }
         if (part.carving!=null) render(part,walls=true)
     }
     return faces.sortedBy { it.depth }

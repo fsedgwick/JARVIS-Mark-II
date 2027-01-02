@@ -435,3 +435,9 @@ AR • 1:1 uses the rear camera. Tap an empty spot for placement or tap a compon
 ### Version 87 • Direct part interaction
 
 Includes version 86 camera and placement changes. Place the design first, then turn on Interact. Touch a component or enable Hands and pinch directly over it. Drag and release to manipulate the lab copy. Turn Interact off to move the whole model again. Buttons depress and return, switches and LEDs toggle visually, arm and claw parts use Workshop joint actions, hinges and sliders use their specified axis and limits, rotating parts turn, pistons extend and other parts can be pulled with attached descendants. Reset reloads the original. Interactions are simulated previews, without automatic circuit wiring, force sensing or full rigid-body constraints. Test both camera directions, tracking loss, release and gestures on hardware.
+
+### Version 88 • AR Workshop presentation
+
+All five views use the same off-main-thread depth-buffered solid renderer with material highlights, a soft contact shadow and a visible-part ID buffer. X-ray is opt-in under Tools. Tapping before ARCore has a pose shows a shaded, rotatable screen preview using an orthographic projection, with the same interactions as a tracked model. Only an anchored pose is intended for life-size placement. A printed page can provide features on glossy tables. ARCore failure messages distinguish lighting, motion and feature loss.
+
+The view selector beside Home switches between Virtual, AR, Rear, Front and Inspection. Tools contains secondary controls and project details. A separate articulated demo has metal hubs, a bolted base, dark inserts, orange conduits and textured jaws. Existing saved geometry, Workshop generation, model storage and signing stay unchanged. Device tests should check placement transition, orientation, visual quality, interaction and sustained rendering speed.

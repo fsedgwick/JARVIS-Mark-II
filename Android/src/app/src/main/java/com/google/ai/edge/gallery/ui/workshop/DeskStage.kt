@@ -42,7 +42,7 @@ internal class DeskLens(val m:FloatArray,val size:IntSize,val base:DeskFootprint
         val w=m[3]*x+m[7]*y+m[11]*z+m[15]
         if(w<=.025f) return null
         return Vertex((1+(m[0]*x+m[4]*y+m[8]*z+m[12])/w)*size.width/2,
-            (1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)*size.height/2,-w)
+            (1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)*size.height/2,if(m[3]==0f && m[7]==0f && m[11]==0f) y*sin(.33f)+z*cos(.33f) else 1f/w)
     }
     fun faces(input:List<Face>)=input.mapNotNull { face ->
         val vs=face.vertices.map { point(it) ?: return@mapNotNull null }
@@ -61,13 +61,22 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
     var status by remember { mutableStateOf("Starting AR • Google Play Services for AR required") }
     var gesture by remember { mutableStateOf("") }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
-    var yaw by remember { mutableFloatStateOf(0f) }
+    var yaw by remember { mutableFloatStateOf(-.44f) }
     val base=remember { model.footprint() }
     val clock by rememberUpdatedState(time)
     val choose by rememberUpdatedState(select)
     var frame by remember { mutableStateOf(emptyList<Face>()) }
     var mesh by remember { mutableStateOf(emptyList<Face>()) }
+    val span=remember {
+        maxOf(base.height,model.parts.maxOfOrNull { (abs(it.x-base.x)+it.envelope().width/2)*1.65f } ?: 1f)
+    }
+    val view=remember(matrix,preview,bounds) {
+        matrix ?: preview?.let { previewMatrix(bounds,it,span) }
+    }
+    val liveView by rememberUpdatedState(view)
     val current by rememberUpdatedState(frame)
+    val solid=rememberSurface(if(wire || view==null || frame.isEmpty()) null else ScaleFrame(frame,Offset.Zero,1f),model,bounds,picked)
+    val surface by rememberUpdatedState(solid)
     DisposableEffect(hands) {
         if(hands) controls.hand=LabHands(context) { gesture=it }
         onDispose { val old=controls.hand; controls.hand=null; old?.close(); gesture="" }
@@ -87,7 +96,7 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
         }
     }
     LaunchedEffect(bounds,base) {
-        snapshotFlow { Triple(matrix,yaw,mesh) }.conflate().collect { (m,angle,geometry) ->
+        snapshotFlow { Triple(liveView,yaw,mesh) }.conflate().collect { (m,angle,geometry) ->
             frame=if(m==null) emptyList() else withContext(Dispatchers.Default) {
                 DeskLens(m,bounds,base,angle).faces(geometry)
             }
@@ -97,38 +106,30 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
         DeskCamera(Modifier.fillMaxSize(),controls) { m,msg -> matrix=m; status=msg; if(m!=null) preview=null }
         Canvas(Modifier.fillMaxSize().pointerInput(move) {
             detectTapGestures { p ->
-                val part=current.lastOrNull { it.contains(p.x,p.y) }
-                if(move || matrix==null || part==null) {
+                val part=surface?.hit(p) ?: current.lastOrNull { it.contains(p.x,p.y) }?.index
+                if(move || part==null) {
                     if(matrix==null) preview=p
                     controls.tap=p
-                } else choose(part.index)
+                } else choose(part)
             }
         }.pointerInput(move) {
             if(!move) detectDragGestures { change,delta -> change.consume(); yaw+=delta.x*5f/size.width }
         }) {
-            val m=matrix
+            val m=view
             if(m==null) {
                 controls.hovered=false
                 controls.hand?.latest?.let { drawGesture(it.screen(size.width,size.height)) }
-                val tap=preview ?: return@Canvas
-                val ghost=scaleFrame(mesh,bounds,tap-Offset(size.width*.5f,size.height*.79f),.55f) ?: return@Canvas
-                val outline=Path()
-                val edge=Stroke(1.dp.toPx())
-                for(face in mesh) {
-                    outline.reset()
-                    face.vertices.forEachIndexed { i,v ->
-                        val p=ghost.origin+Offset(v.x,v.y)*ghost.scale
-                        if(i==0) outline.moveTo(p.x,p.y) else outline.lineTo(p.x,p.y)
-                    }
-                    outline.close()
-                    drawPath(outline,accent.copy(.5f),style=edge)
-                }
-                drawCircle(accent,8.dp.toPx(),tap,style=Stroke(2.dp.toPx()))
                 return@Canvas
             }
             val lens=DeskLens(m,bounds,base,yaw)
             fun grid(x:Float,z:Float)=lens.point(Vertex(base.x+x,-base.floor,base.z+z))?.let { Offset(it.x,it.y) }
-            for(i in -5..5) {
+            val origin=grid(0f,0f)
+            if(origin!=null && !explode) {
+                val radius=max(grid(1f,0f)?.minus(origin)?.getDistance() ?: 0f,
+                    grid(0f,1f)?.minus(origin)?.getDistance() ?: 0f)
+                contactShadow(origin,radius*1.48f)
+            }
+            if(!focus && !explode) for(i in -5..5) {
                 val u=i*.5f
                 for(axis in 0..1) {
                     val a=if(axis==0) grid(u,-2.5f) else grid(-2.5f,u)
@@ -136,7 +137,7 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
                     if(a!=null && b!=null) drawLine(accent.copy(.48f),a,b,1.dp.toPx())
                 }
             }
-            if(!focus && !explode && frame.isNotEmpty()) {
+            if(!focus && !explode && frame.isNotEmpty() && matrix!=null) {
                 val top=lens.point(Vertex(base.x-2.5f,-base.floor-base.height,base.z))
                 val foot=lens.point(Vertex(base.x-2.5f,-base.floor,base.z))
                 if(top!=null && foot!=null) {
@@ -158,15 +159,19 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
             val path=Path()
             val stroke=Stroke(1.dp.toPx())
             var pin:Offset?=null
+            if(solid!=null) drawImage(solid.bitmap,dstSize=bounds)
             for(face in frame) {
-                val part=model.parts.getOrNull(face.index) ?: continue
+                if(!wire) {
+                    if(face.index==picked) pin=face.vertices.first().let { Offset(it.x,it.y) }
+                    continue
+                }
                 path.reset()
                 face.vertices.forEachIndexed { i,p -> if(i==0) path.moveTo(p.x,p.y) else path.lineTo(p.x,p.y) }
                 path.close()
                 val highlight=picked==face.index
-                val color=if(highlight || wire) accent else Color(colours[face.tint ?: part.colour] ?: 0xffa8bad0)
-                drawPath(path,if(wire) color.copy(.14f) else lerp(Color(0xff121621),color,face.shade))
-                drawPath(path,color.copy(if(highlight || wire) .9f else .18f),style=stroke)
+                val color=if(highlight) Color.Yellow else accent
+                drawPath(path,color.copy(.14f))
+                drawPath(path,color.copy(.9f),style=stroke)
                 if(highlight) pin=face.vertices.first().let { Offset(it.x,it.y) }
             }
             if(!focus) pin?.let { p ->
@@ -189,7 +194,6 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
                 drawGesture(hand.screen(size.width,size.height))
             }
         }
-        val view=matrix
         if(grip!=null && view!=null) {
             val lens=DeskLens(view,bounds,base,yaw)
             val foot=lens.point(Vertex(base.x,-base.floor,base.z))
@@ -206,10 +210,10 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
                 }
             }
             InteractionLayer(grip,controls.hand?.latest?.screen(bounds.width.toFloat(),bounds.height.toFloat())) { p ->
-                current.lastOrNull { it.contains(p.x,p.y) }?.index
+                surface?.hit(p) ?: current.lastOrNull { it.contains(p.x,p.y) }?.index
             }
         }
-        if(!focus || matrix==null) Text((if(preview!=null && matrix==null) "Preview only • " else "")+status+if(hands) " • $gesture" else "",
+        if(!focus || matrix==null) Text((if(preview!=null && matrix==null) "Screen preview • " else "")+status+if(hands) " • $gesture" else "",
             Modifier.align(Alignment.BottomCenter).padding(bottom=84.dp).background(Color.Black.copy(.76f)).padding(6.dp),color=accent)
     }
 }

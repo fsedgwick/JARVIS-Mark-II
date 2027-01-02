@@ -6,6 +6,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LabTest {
+    @Test fun solidPreviewMatchesTapAndShowsDemo() {
+        val model=labDemo()
+        val size=IntSize(900,700)
+        val tap=Offset(220f,580f)
+        val base=model.footprint()
+        val lens=DeskLens(previewMatrix(size,tap,5.3f),size,base,-.44f)
+        val at=lens.point(Vertex(base.x,-base.floor,base.z))!!
+        assertEquals(tap.x,at.x,.01f)
+        assertEquals(tap.y,at.y,.01f)
+        val mesh=model.copy(yaw=0f,pitch=0f).faces(allSides=true)
+        val pixels=ScaleFrame(lens.faces(mesh),Offset.Zero,1f).raster(model,size,-1)
+        assertTrue(pixels.ids.count { it>=0 }>10000)
+        assertTrue(pixels.ids.distinct().size>12)
+        assertTrue(pixels.pixels.distinct().size>20)
+        assertNotEquals(model.parts,model.joint(WorkshopAction("lift",amount=15f)).first.parts)
+        assertNotEquals(model.parts,model.joint(WorkshopAction("grip","close")).first.parts)
+    }
+    @Test fun nearestSurfaceWinsEvenWhenFaceOrderIsReversed() {
+        val scene=Project(listOf(Part("A"),Part("B")))
+        fun face(i:Int,z:Float)=Face(i,listOf(Vertex(0f,0f,z),Vertex(0f,10f,z),Vertex(10f,10f,z),Vertex(10f,0f,z)),.6f)
+        for(faces in listOf(listOf(face(0,1f),face(1,2f)),listOf(face(1,2f),face(0,1f)))) {
+            val result=ScaleFrame(faces,Offset.Zero,1f).raster(scene,IntSize(10,10),-1)
+            assertTrue(result.ids.all { it.toInt()==1 })
+        }
+    }
     @Test fun buttonReleasesSwitchLatchesAndOriginalSurvives() {
         val scene=Project(listOf(Part("Push","Button"),Part("Power","Switch")))
         var copy=scene

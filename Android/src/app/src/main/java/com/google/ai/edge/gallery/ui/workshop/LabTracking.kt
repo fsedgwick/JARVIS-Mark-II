@@ -121,7 +121,15 @@ private class DeskRenderer(val surface:GLSurfaceView,val session:Session,val con
         val cam=frame.camera
         if(cam.trackingState!=TrackingState.TRACKING) {
             held=null; controls.holding=false
-            return update(null,"Move slowly over a well-lit textured surface")
+            val guide=when(cam.trackingFailureReason) {
+                TrackingFailureReason.INSUFFICIENT_LIGHT -> "More light needed • avoid glare"
+                TrackingFailureReason.EXCESSIVE_MOTION -> "Slow down and hold the tablet steady"
+                TrackingFailureReason.INSUFFICIENT_FEATURES -> "Place a printed page on the desk and scan its edges"
+                TrackingFailureReason.CAMERA_UNAVAILABLE -> "Close other camera apps and retry AR"
+                TrackingFailureReason.BAD_STATE -> "Restart AR or use Rear"
+                else -> "Scan side to side over a printed page • Rear skips tracking"
+            }
+            return update(null,guide)
         }
         controls.tap?.let { tap ->
             controls.tap=null

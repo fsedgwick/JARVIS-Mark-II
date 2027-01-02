@@ -91,6 +91,8 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
     val frame=remember(rest,bounds,pan,zoom,span,grip) {
         scaleFrame(if(grip!=null && fixed.isNotEmpty()) fixed else rest,bounds,pan,zoom)?.let { if(span>0) it.calibrated(span) else it }
     }?.copy(faces=faces)
+    val solid=rememberSurface(if(wire) null else frame,model,bounds,picked)
+    val surface by rememberUpdatedState(solid)
     val latest by rememberUpdatedState(frame)
     val choose by rememberUpdatedState(select)
     LaunchedEffect(tracker,bounds,cameraSize,grip) {
@@ -159,7 +161,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                         }
                     } else if(move) pan=down.position-Offset(size.width*.5f,size.height*.79f)
                     else {
-                        val index=latest?.pick(down.position)
+                        val index=surface?.hit(down.position) ?: latest?.pick(down.position)
                         if(mode.manualCamera && index==null)
                             pan=down.position-Offset(size.width*.5f,size.height*.79f)
                         else choose(index ?: -1)
@@ -169,32 +171,27 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         }) {
             labFloor(mode.manualCamera && !failed)
             if(!explode && frame!=null && span==0f) {
-                emitter(pan+Offset(center.x,size.height*.79f),size.minDimension*.34f*zoom)
+                val foot=pan+Offset(center.x,size.height*.79f)
+                if(!mode.manualCamera) emitter(foot,size.minDimension*.34f*zoom)
+                contactShadow(foot,size.minDimension*.26f*zoom)
             }
             val path=Path()
             val edge=Stroke(1.dp.toPx())
             frame?.let { f ->
-                for(face in f.faces) {
+                if(solid!=null) drawImage(solid.bitmap,dstSize=bounds)
+                if(wire) for(face in f.faces) {
                     path.reset()
                     face.vertices.forEachIndexed { i,v ->
                         val p=f.origin+Offset(v.x,v.y)*f.scale
                         if(i==0) path.moveTo(p.x,p.y) else path.lineTo(p.x,p.y)
                     }
                     path.close()
-                    val part=model.parts[face.index]
-                    val tint=when {
-                        face.index==picked -> Color.Yellow
-                        wire -> accent
-                        else -> Color(colours[face.tint ?: part.colour] ?: 0xff29dfff)
-                    }
-                    if(wire) {
-                        drawPath(path,lerp(Color(0xff043a73),tint,face.shade*.74f).copy(.10f+.22f*face.shade))
-                        if(f.faces.size<1600) drawPath(path,tint.copy(.11f),style=Stroke(3.dp.toPx()))
-                    }
-                    else drawPath(path,lerp(Color.Black,tint,face.shade.coerceIn(.25f,1f)))
-                    drawPath(path,if(wire) lerp(tint,Color.White,face.shade*.5f).copy(.36f+face.shade*.53f) else tint.copy(.3f),style=edge)
+                    val tint=if(face.index==picked) Color.Yellow else accent
+                    drawPath(path,lerp(Color(0xff043a73),tint,face.shade*.74f).copy(.10f+.22f*face.shade))
+                    if(f.faces.size<1600) drawPath(path,tint.copy(.11f),style=Stroke(3.dp.toPx()))
+                    drawPath(path,lerp(tint,Color.White,face.shade*.5f).copy(.36f+face.shade*.53f),style=edge)
                 }
-                if(!explode && sim==null && cog!=null) {
+                if(!focus && !explode && sim==null && cog!=null && mode==LabMode.Virtual) {
                     val at=f.origin+BenchView(orbit.yaw,orbit.pitch).project(cog.x,cog.y,cog.z)*f.scale
                     drawCircle(Color.Black,6.dp.toPx(),at)
                     drawCircle(Color(0xffff9955),4.dp.toPx(),at)
@@ -209,10 +206,10 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                 grip.yaw=orbit.yaw
                 grip.pitch=orbit.pitch
             }
-            InteractionLayer(grip,cursor) { latest?.pick(it) }
+            InteractionLayer(grip,cursor) { surface?.hit(it) ?: latest?.pick(it) }
         }
         if(grip==null && mode.manualCamera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
-            HudKey(if(measuring) "Cancel" else "100 mm reference",measuring) {
+            HudKey(if(measuring) "Cancel" else "100 mm reference",measuring,Modifier.background(Color(0xcc061824),androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) {
                 measuring=!measuring
                 first=null
             }
