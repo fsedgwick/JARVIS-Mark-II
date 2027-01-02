@@ -1,0 +1,50 @@
+name: Verify and stage signed JARVIS 89
+on:
+  push:
+    branches: [fix/workshop-playback]
+    paths: [.github/workflows/stage-89.yml]
+permissions:
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify original signed package and attach to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: fsedgwick/JARVIS-Mark-II
+        run: |
+          set -euo pipefail
+          while read -r blob; do
+            gh api "repos/$GH_REPO/git/blobs/$blob" -H 'Accept: application/vnd.github.raw+json' >> JARVIS-89.zip
+          done <<'BLOBS'
+          46413ba519df01e2f214314060ba69c2d4254962
+          a8780605b6a866485b388644d44e7447febf518b
+          5a8ac64ea27b8bd27d4590e83ceb0b4954f74cd7
+          5418169a1f0b727181732f5aeb5b7fe616322f4e
+          f7b14d448457822576cfa11fea055ae9101e048b
+          aa6bee5dcbff7c890a050f81515f8f8f28c23a70
+          ef13a2c329f799ea4412611915d06ec2a4352934
+          2a24812db8ce14c7f925f9685e5c2989cb73c530
+          8846da03968b667b4aea7b5ba3e675f0ea2d3a87
+          eac267f2ff62ab5416df17711a32f57c0063a68c
+          6420b841d29338a46bb9d6ca3be91b6f5160371d
+          59c014d10043621175df8cdd8e47efdb364ead5a
+          4c1bbdee113928dfa9e18f91ebd291295c4b7a40
+          0db8c8a1ce2afd30a57242678b2f06bca5f31af5
+          fbe969f7179db9708cb742baa5d787603655c9ef
+          9025dbc96978d3901ae998b4c196686e9f92360d
+          7392871d8fdf9bd5694f2d66f3ee031696d5579a
+          e0746fdef6b7fa70902bd0a5c553031f550c291e
+          bdd164518157208947a21b3c7a64d246876cbc61
+          8ddc7af91ae76541272a301055cf4337fbac6a1c
+          00673a61e80df8aef3241edcc1ebb6d38ea20ee9
+          5b18431559a35b529ef85969bc264df43370ea5b
+          BLOBS
+          echo '6a2164d4cabe4acac6d9fb45ac7257ad1d864f58ee5494fe3544a34cc494f87f  JARVIS-89.zip' | sha256sum -c -
+          unzip JARVIS-89.zip
+          echo '736e2f1a5d4309080ab308f6f75341cb6b7c92b900deae886dca90ff2677b49b  JARVIS-89.apk' | sha256sum -c -
+          test "$(gh release view jarvis-89 --json isDraft --jq .isDraft)" = true
+          gh api "repos/$GH_REPO/git/blobs/26941320d2c470ef46472b7c687d439a35b5ce60" -H 'Accept: application/vnd.github.raw+json' > Hologram.png
+          echo 'ce02a0a12f4a0a3501ba45316be9ae788b0cef88a57ac9148f0ff6ef5d622d4f  Hologram.png' | sha256sum -c -
+          gh release upload jarvis-89 JARVIS-89.apk JARVIS-89.zip Hologram.png
