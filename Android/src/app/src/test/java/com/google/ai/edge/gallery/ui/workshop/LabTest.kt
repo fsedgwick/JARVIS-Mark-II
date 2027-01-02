@@ -6,6 +6,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LabTest {
+    @Test fun manualCameraModesKeepPreviewAndHandAligned() {
+        assertTrue(LabMode.Camera.manualCamera)
+        assertTrue(LabMode.Front.manualCamera)
+        assertFalse(LabMode.AR.manualCamera)
+        val hand=Pinch(Offset(.5f,.5f),true,listOf(Offset(.25f,.25f)))
+        val wide=hand.screen(800f,400f,400f,400f)
+        assertEquals(Offset(400f,200f),wide.point)
+        assertEquals(Offset(200f,0f),wide.joints.single())
+        assertEquals(Offset(0f,200f),hand.screen(400f,800f,400f,400f).joints.single())
+    }
+    @Test fun untrackedTapShowsPreviewAtTap() {
+        val size=IntSize(800,600)
+        val tap=Offset(320f,420f)
+        val mesh=requireNotNull(Project().generate("arm")).copy(yaw=0f,pitch=0f).faces(allSides=true)
+        val ghost=scaleFrame(mesh,size,tap-Offset(size.width*.5f,size.height*.79f),.55f)!!
+        assertEquals(tap.y,ghost.origin.y+mesh.maxOf { f -> f.vertices.maxOf { it.y } }*ghost.scale,.01f)
+    }
     @Test fun trackedProjectionUsesMetresAndPerspective() {
         val model=Project(listOf(Part("Cube",x=3f,y=7f,width=2f,height=2f,depth=2f)))
         val base=model.footprint()

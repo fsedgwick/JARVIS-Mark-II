@@ -38,6 +38,8 @@ private class DeskRenderer(val surface:GLSurfaceView,val session:Session,val con
     private var width=1
     private var height=1
     private var anchor:Anchor?=null
+    private var estimate:InstantPlacementPoint?=null
+    private var missed=false
     private var texture=0
     private var program=0
     private val vertices=floats(8).apply { put(floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f)); rewind() }
@@ -127,15 +129,23 @@ private class DeskRenderer(val surface:GLSurfaceView,val session:Session,val con
                 val plane=it.trackable as? Plane
                 plane?.type==Plane.Type.HORIZONTAL_UPWARD_FACING && plane.isPoseInPolygon(it.hitPose)
             }
-            if(hit!=null) {
+            val candidate=hit ?: frame.hitTestInstantPlacement(tap.x,tap.y,1f).firstOrNull()
+            val next=try { candidate?.createAnchor() } catch(_:com.google.ar.core.exceptions.NotTrackingException) { null }
+            missed=next==null
+            if(next!=null) {
                 anchor?.detach()
-                anchor=hit.createAnchor()
+                anchor=next
+                estimate=candidate?.trackable as? InstantPlacementPoint
                 held=null
             }
         }
         val base=anchor
         if(base==null || base.trackingState!=TrackingState.TRACKING)
-            return update(null,"Scan the desk slowly, then tap the surface")
+            return update(null,when {
+                missed -> "No surface found • move slowly and tap again"
+                base!=null -> "Finding position • keep the surface in view"
+                else -> "Rear AR • scan the desk or floor and tap to place"
+            })
         val proj=FloatArray(16)
         val view=FloatArray(16)
         val vp=FloatArray(16)
@@ -159,6 +169,7 @@ private class DeskRenderer(val surface:GLSurfaceView,val session:Session,val con
                 val replacement=session.createAnchor(requireNotNull(held))
                 base.detach()
                 anchor=replacement
+                estimate=null
             }
             held=null
         }
@@ -167,7 +178,13 @@ private class DeskRenderer(val surface:GLSurfaceView,val session:Session,val con
         (held ?: requireNotNull(anchor).pose).toMatrix(local,0)
         val mvp=FloatArray(16)
         Matrix.multiplyMM(mvp,0,vp,0,local,0)
-        update(mvp,if(held!=null) "Held • estimated depth" else "Anchored  /  1:1")
+        update(mvp,when {
+            held!=null -> "Held • estimated depth"
+            missed -> "Could not move • try another spot"
+            estimate?.trackingMethod==InstantPlacementPoint.TrackingMethod.SCREENSPACE_WITH_APPROXIMATE_DISTANCE ->
+                "Estimated distance • move slowly to refine"
+            else -> "Anchored  /  1:1"
+        })
     }
 }
 
@@ -205,13 +222,14 @@ internal fun DeskCamera(modifier:Modifier,controls:TrackingControls,update:(Floa
                         }
                         val s=Session(context)
                         session=s
-                        s.configure(Config(s).apply { planeFindingMode=Config.PlaneFindingMode.HORIZONTAL })
+                        s.configure(Config(s).apply { planeFindingMode=Config.PlaneFindingMode.HORIZONTAL
+                            instantPlacementMode=Config.InstantPlacementMode.LOCAL_Y_UP })
                         surface.setRenderer(DeskRenderer(surface,s,controls) { matrix,text -> respond(matrix,text) })
                     }
                     session?.resume()
                     surface.onResume()
                     running=true
-                } catch(_:Exception) { respond(null,"AR unavailable • use Camera for manual placement") }
+                } catch(_:Exception) { respond(null,"AR unavailable • tap Rear for manual placement") }
             }
         }
         life.addObserver(observer)

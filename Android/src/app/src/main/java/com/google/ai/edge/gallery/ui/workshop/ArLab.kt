@@ -203,7 +203,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                     Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
                         LabRow {
                             LabMode.entries.forEach { m ->
-                                HudKey(if(m==LabMode.AR) "AR • 1:1" else m.name,mode==m) {
+                                HudKey(if(m==LabMode.AR) "AR • 1:1" else if(m==LabMode.Camera) "Rear" else m.name,mode==m) {
                                     mode=m
                                     panel=""
                                     drawer=false
@@ -216,6 +216,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                             HudKey("Workshop") { workshop() }
                         }
                     }
+                    if(mode==LabMode.AR || mode.manualCamera) HudKey("Hands",hands) { hands=!hands }
                     HudKey("Projects",true) { panel="Projects" }
                 }
                 Column(Modifier.padding(start=16.dp,top=76.dp).widthIn(max=230.dp).glass().padding(12.dp)) {
@@ -238,7 +239,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                                 HudKey("¼ speed",slow) { slow=!slow }
                             }
                             HudKey(if(move) "Rotate" else "Move",move) { move=!move }
-                            if(mode==LabMode.AR || mode==LabMode.Camera) HudKey("Hands",hands) { hands=!hands }
+
                             HudKey("Parts",panel=="Parts") { drawer=false; panel=if(panel=="Parts") "" else "Parts" }
                             HudKey("X-ray",wire) { wire=!wire }
                             HudKey("Explode",explode) { explode=!explode; playing=false; picked=-1 }

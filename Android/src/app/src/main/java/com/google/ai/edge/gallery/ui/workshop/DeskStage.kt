@@ -57,6 +57,7 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
     val context=LocalContext.current.applicationContext
     val controls=remember { TrackingControls() }
     var matrix by remember { mutableStateOf<FloatArray?>(null) }
+    var preview by remember { mutableStateOf<Offset?>(null) }
     var status by remember { mutableStateOf("Starting AR • Google Play Services for AR required") }
     var gesture by remember { mutableStateOf("") }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
@@ -93,16 +94,38 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
         }
     }
     Box(Modifier.fillMaxSize().onSizeChanged { bounds=it }) {
-        DeskCamera(Modifier.fillMaxSize(),controls) { m,msg -> matrix=m; status=msg }
+        DeskCamera(Modifier.fillMaxSize(),controls) { m,msg -> matrix=m; status=msg; if(m!=null) preview=null }
         Canvas(Modifier.fillMaxSize().pointerInput(move) {
             detectTapGestures { p ->
-                if(move || matrix==null) controls.tap=p
-                else choose(current.lastOrNull { it.contains(p.x,p.y) }?.index ?: -1)
+                val part=current.lastOrNull { it.contains(p.x,p.y) }
+                if(move || matrix==null || part==null) {
+                    if(matrix==null) preview=p
+                    controls.tap=p
+                } else choose(part.index)
             }
         }.pointerInput(move) {
             if(!move) detectDragGestures { change,delta -> change.consume(); yaw+=delta.x*5f/size.width }
         }) {
-            val m=matrix ?: return@Canvas
+            val m=matrix
+            if(m==null) {
+                controls.hovered=false
+                controls.hand?.latest?.let { drawGesture(it.screen(size.width,size.height)) }
+                val tap=preview ?: return@Canvas
+                val ghost=scaleFrame(mesh,bounds,tap-Offset(size.width*.5f,size.height*.79f),.55f) ?: return@Canvas
+                val outline=Path()
+                val edge=Stroke(1.dp.toPx())
+                for(face in mesh) {
+                    outline.reset()
+                    face.vertices.forEachIndexed { i,v ->
+                        val p=ghost.origin+Offset(v.x,v.y)*ghost.scale
+                        if(i==0) outline.moveTo(p.x,p.y) else outline.lineTo(p.x,p.y)
+                    }
+                    outline.close()
+                    drawPath(outline,accent.copy(.5f),style=edge)
+                }
+                drawCircle(accent,8.dp.toPx(),tap,style=Stroke(2.dp.toPx()))
+                return@Canvas
+            }
             val lens=DeskLens(m,bounds,base,yaw)
             fun grid(x:Float,z:Float)=lens.point(Vertex(base.x+x,-base.floor,base.z+z))?.let { Offset(it.x,it.y) }
             for(i in -5..5) {
@@ -163,10 +186,10 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
             if(hand!=null) {
                 val p=Offset(size.width*hand.point.x,size.height*hand.point.y)
                 controls.hovered=frame.any { it.contains(p.x,p.y) }
-                drawCircle(if(hand.closed) Color.Yellow else accent,12.dp.toPx(),p,style=Stroke(3.dp.toPx()))
+                drawGesture(hand.screen(size.width,size.height))
             }
         }
-        if(!focus || matrix==null) Text(status+if(hands) " • $gesture" else "",
+        if(!focus || matrix==null) Text((if(preview!=null && matrix==null) "Preview only • " else "")+status+if(hands) " • $gesture" else "",
             Modifier.align(Alignment.BottomCenter).padding(bottom=84.dp).background(Color.Black.copy(.76f)).padding(6.dp),color=accent)
     }
 }

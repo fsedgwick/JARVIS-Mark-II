@@ -19,7 +19,9 @@ import kotlinx.coroutines.flow.conflate
 import com.google.ai.edge.gallery.ui.common.LiveCameraView
 import com.google.ai.edge.gallery.ui.common.LiveCameraFrameMode
 
-internal enum class LabMode { Virtual, AR, Camera, Inspection }
+internal enum class LabMode { Virtual, AR, Camera, Front, Inspection;
+    val manualCamera get()=this==Camera || this==Front
+}
 
 internal fun ScaleFrame.calibrated(span:Float):ScaleFrame {
     val next=span*MM/100f
@@ -81,7 +83,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
     var cursor by remember { mutableStateOf<Pinch?>(null) }
     var cameraSize by remember { mutableStateOf(IntSize.Zero) }
     DisposableEffect(mode,hands) {
-        val worker=if(mode==LabMode.Camera && hands) LabHands(context) { handHint=it } else null
+        val worker=if(mode.manualCamera && hands) LabHands(context) { handHint=it } else null
         tracker=worker
         onDispose { worker?.close(); tracker=null; cursor=null }
     }
@@ -95,14 +97,11 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         if(cameraSize.width==0) return@LaunchedEffect
         val w=cameraSize.width.toFloat()
         val h=cameraSize.height.toFloat()
-        val scale=maxOf(bounds.width/w,bounds.height/h)
         var last:Offset?=null
         while(isActive) {
-            val pinch=worker.latest
-            val pos=pinch?.let {
-                Offset(bounds.width*.5f+(it.point.x-.5f)*w*scale,bounds.height*.5f+(it.point.y-.5f)*h*scale)
-            }
-            cursor=if(pos!=null) pinch.copy(point=pos) else null
+            val pinch=worker.latest?.screen(bounds.width.toFloat(),bounds.height.toFloat(),w,h)
+            val pos=pinch?.point
+            cursor=pinch
             if(pos==null || !pinch.closed) last=null
             else if(last!=null) { pan+=pos-last; last=pos }
             else if(latest?.pick(pos)!=null) last=pos
@@ -111,10 +110,10 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
     }
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { bounds=it }) {
         LaunchedEffect(mode,focus) {
-            if(focus || mode!=LabMode.Camera) { first=null; measuring=false }
-            if(mode!=LabMode.Camera) span=0f
+            if(focus || !mode.manualCamera) { first=null; measuring=false }
+            if(!mode.manualCamera) span=0f
         }
-        if(mode==LabMode.Camera && !failed) LiveCameraView(
+        if(mode.manualCamera && !failed) LiveCameraView(
             modifier=Modifier.fillMaxSize(),
             frameMode=if(hands) LiveCameraFrameMode.Cpu else LiveCameraFrameMode.Gpu(),
             onBitmap={ bitmap,proxy ->
@@ -123,7 +122,8 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                     tracker?.offer { bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888,false) }
                 } finally { proxy.close() }
             },
-            cameraSelector=androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA,
+            cameraSelector=if(mode==LabMode.Front) androidx.camera.core.CameraSelector.DEFAULT_FRONT_CAMERA
+                else androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA,
             onError={ failed=true },
             permissionDeniedContent={ Text("Camera permission needed • switch to Virtual",color=Color.White) })
         Canvas(Modifier.fillMaxSize().pointerInput(move,measuring,bounds,mode) {
@@ -157,11 +157,16 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                             measuring=false
                         }
                     } else if(move) pan=down.position-Offset(size.width*.5f,size.height*.79f)
-                    else choose(latest?.pick(down.position) ?: -1)
+                    else {
+                        val index=latest?.pick(down.position)
+                        if(mode.manualCamera && index==null)
+                            pan=down.position-Offset(size.width*.5f,size.height*.79f)
+                        else choose(index ?: -1)
+                    }
                 }
             }
         }) {
-            labFloor(mode==LabMode.Camera && !failed)
+            labFloor(mode.manualCamera && !failed)
             if(!explode && frame!=null && span==0f) {
                 emitter(pan+Offset(center.x,size.height*.79f),size.minDimension*.34f*zoom)
             }
@@ -194,10 +199,10 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                     drawCircle(Color(0xffff9955),4.dp.toPx(),at)
                 }
             }
-            cursor?.let { drawCircle(if(it.closed) Color.Yellow else accent,12.dp.toPx(),it.point,style=Stroke(3.dp.toPx())) }
+            cursor?.let { drawGesture(it) }
             first?.let { drawCircle(Color.Yellow,5.dp.toPx(),it) }
         }
-        if(mode==LabMode.Camera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
+        if(mode.manualCamera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
             HudKey(if(measuring) "Cancel" else "100 mm reference",measuring) {
                 measuring=!measuring
                 first=null
@@ -206,11 +211,11 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         val hint=when {
             failed -> "Camera unavailable • virtual fallback"
             measuring -> "Tap two points 100 mm apart in the same plane"
-            mode==LabMode.Camera -> "Screen overlay • no tracking • "+if(span>0) "${span.toInt()} px / 100 mm" else "fit to view"
+            mode.manualCamera -> (if(mode==LabMode.Front) "Front" else "Rear")+" • tap empty space to place • screen overlay • "+if(span>0) "${span.toInt()} px / 100 mm" else "fit to view"
             sim!=null && !explode -> "${seconds.fmt()} s • simulation"
             move -> "Tap to place • drag to move"
             else -> "Drag to orbit • pinch to zoom • tap a part"
         }
-        if(!focus || measuring) Text(hint+(if(hands && mode==LabMode.Camera) " • $handHint" else ""),Modifier.align(Alignment.BottomCenter).padding(bottom=84.dp).background(Color.Black.copy(.76f)).padding(6.dp),color=accent)
+        if(!focus || measuring) Text(hint+(if(hands && mode.manualCamera) " • $handHint" else ""),Modifier.align(Alignment.BottomCenter).padding(bottom=84.dp).background(Color.Black.copy(.76f)).padding(6.dp),color=accent)
     }
 }

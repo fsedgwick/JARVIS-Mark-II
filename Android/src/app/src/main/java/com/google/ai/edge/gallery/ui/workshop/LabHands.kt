@@ -5,12 +5,35 @@ import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
 import java.io.File
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal data class Pinch(val point:Offset,val closed:Boolean)
+internal data class Pinch(val point:Offset,val closed:Boolean,val joints:List<Offset> = emptyList()) {
+    fun screen(w:Float,h:Float,sourceWidth:Float=w,sourceHeight:Float=h):Pinch {
+        val scale=maxOf(w/sourceWidth,h/sourceHeight)
+        fun map(p:Offset)=Offset(w*.5f+(p.x-.5f)*sourceWidth*scale,h*.5f+(p.y-.5f)*sourceHeight*scale)
+        return copy(point=map(point),joints=joints.map(::map))
+    }
+}
+
+internal fun DrawScope.drawGesture(hand:Pinch) {
+    val tint=if(hand.closed) Color.Yellow else accent
+    val joints=hand.joints
+    if(joints.size==21) {
+        for(i in 1..20) {
+            val parent=if(i%4==1) 0 else i-1
+            drawLine(tint.copy(.8f),joints[parent],joints[i],2.dp.toPx())
+            drawCircle(tint,if(i==4 || i==8) 5.dp.toPx() else 2.dp.toPx(),joints[i])
+        }
+    }
+    drawCircle(tint,12.dp.toPx(),hand.point,style=Stroke(3.dp.toPx()))
+}
 
 internal fun pinchDistance(ratio:Float,held:Boolean)=ratio < if(held) .62f else .32f
 
@@ -58,7 +81,7 @@ internal class LabHands(context:Context,private val status:(String)->Unit) {
                     fun p(i:Int)=Offset(it[i].x()*bitmap.width,it[i].y()*bitmap.height)
                     val tip=(p(4)+p(8))/2f
                     val gap=(p(4)-p(8)).getDistance()/(p(5)-p(17)).getDistance().coerceAtLeast(1f)
-                    Pinch(Offset(tip.x/bitmap.width,tip.y/bitmap.height),pinchDistance(gap,latest?.closed==true))
+                    Pinch(Offset(tip.x/bitmap.width,tip.y/bitmap.height),pinchDistance(gap,latest?.closed==true),it.map { landmark -> Offset(landmark.x(),landmark.y()) })
                 }
             } catch(_:Exception) {
                 latest=null
