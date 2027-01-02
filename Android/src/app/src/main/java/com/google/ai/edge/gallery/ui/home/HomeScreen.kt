@@ -70,7 +70,7 @@ fun HomeScreen(
     val manual = if(!hosted && !showTosDialog) com.google.ai.edge.gallery.ui.workshop.rememberWorkshop() else null
     var measuring by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var weighing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val canStart = !weighing && !measuring && !hosted && !launchHandled && !showSettingsDialog && manual?.visible!=true && chatTask!=null
+    val canStart = manual?.testing!=true && !weighing && !measuring && !hosted && !launchHandled && !showSettingsDialog && manual?.visible!=true && chatTask!=null
     var voiceOptions by remember { mutableStateOf(false) }
     val setup = if (!showTosDialog && !uiState.loadingModelAllowlist) {
         JarvisModelSetup(modelManagerViewModel, uiState,canStart) {
@@ -144,6 +144,7 @@ fun HomeScreen(
                                     com.google.ai.edge.gallery.data.ModelDownloadStatusType.SUCCEEDED
                         }==true
                         when {
+                            page==Page.AR -> if(hosted) openApp(page) else manual?.testing=true
                             page==Page.SCALE -> if(hosted) openApp(page) else weighing=true
                             page==Page.MEASURE -> if(hosted) openApp(page) else measuring=true
                             page==Page.WORKSHOP && manual!=null && !ready -> {
@@ -165,6 +166,7 @@ fun HomeScreen(
     if (weighing) com.google.ai.edge.gallery.ui.workshop.VirtualScale { weighing=false }
     if (measuring) com.google.ai.edge.gallery.ui.workshop.MeasureBoard { measuring=false }
     if(manual!=null) com.google.ai.edge.gallery.ui.workshop.Workshop(manual)
+    if(manual?.testing==true) com.google.ai.edge.gallery.ui.workshop.ArLab(manual) { manual.testing=false }
 
     if (showTosDialog) {
         val context = LocalContext.current

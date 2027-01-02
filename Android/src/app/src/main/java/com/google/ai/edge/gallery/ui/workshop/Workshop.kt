@@ -64,6 +64,8 @@ internal class WorkshopState(
         }
     }
 
+    var testing by mutableStateOf(false)
+    var labCommand: ((String)->Unit)? = null
     var weighing by mutableStateOf(false)
     var scaleCommand: ((ScaleVoice)->Unit)? = null
     var measuring by mutableStateOf(false)
@@ -378,6 +380,15 @@ internal class WorkshopState(
     }
 
     fun command(text: String, voice: Boolean = false): Boolean {
+        if(voice && (testing || opensLab(text))) {
+            when {
+                !unlocked() -> speak("Unlock the tablet to use the lab.")
+                measuring || weighing -> speak("Close the current tool first.")
+                opensLab(text) -> { testing=true; speak("Augmented reality is open.") }
+                else -> labCommand?.invoke(requestBody(text)) ?: speak("The lab is opening.")
+            }
+            return true
+        }
         if(voice) scaleVoice(text,weighing)?.let { action ->
             when {
                 !unlocked() -> speak("Unlock the tablet to use the scale.")

@@ -411,3 +411,11 @@ Applications → Scale → Projects reads the local Workshop library. Grams are 
 Save Weight records the current reading and selected names in the project. Edit Weights can rename, convert units, replace with the current reading or delete after confirmation. Previous readings remain snapshots after design changes. Workshop Show Weight displays a scrollable strip of the current estimate and saved readings. Older projects default to no saved readings.
 
 Use “Open virtual weight”, “Save this weight as Dagger Weight” and “Close virtual weight” with hands-free enabled and the tablet unlocked. Choose the project on screen. No new permissions. Test voice recognition and gestures on hardware.
+
+### Version 84 • Augmented Reality
+
+Applications → Augmented Reality → Projects loads a saved Workshop snapshot. Virtual is the default. Camera uses the existing permission flow and rear CameraX preview. Move enables tap placement and dragging. The 100 mm reference uses two taps on the same plane and estimates screen scale only. Recalibrate after moving the camera or zooming. No ARCore, real surface tracking, scene collisions, camera recording or automatic true size. Inspection separates parts and tapping one enlarges it. Workshop returns to the saved design through the normal unsaved-change prompt.
+
+Gravity, structural bending, balance, thermal expansion and water are static estimates with adjustable assumptions. Set a nonzero tip load for bending. Motors, electrical, mechanical and collision use the Workshop preview, ratings and box approximations. Collision samples the first two seconds at 0.2 second intervals. These tests cannot verify real-world safety. History keeps the last 50 saved text reports in private local storage, independent of project edits. No new permissions or model changes.
+
+With hands-free on and tablet unlocked, try “Open augmented reality”, “Load my robotic arm”, “Place it on my desk”, “Run a motor simulation”, “Pause the simulation”, “Save these test results”, “Send this project back to Workshop” and “Close augmented reality”. Test the camera, touch, voice and performance on device.

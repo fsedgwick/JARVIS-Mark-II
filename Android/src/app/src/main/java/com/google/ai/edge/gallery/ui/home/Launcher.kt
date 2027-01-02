@@ -14,13 +14,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class Page { HOME, CHAT, WORKSHOP, MEASURE, SCALE, DETAILS }
+enum class Page { HOME, CHAT, WORKSHOP, MEASURE, SCALE, AR, DETAILS }
 internal data class AppTile(val page:Page,val label:String,val hint:String)
 internal val launcherApps=listOf(
     AppTile(Page.CHAT,"Chatbot","Voice & memory"),
     AppTile(Page.WORKSHOP,"Workshop","3D design & simulation"),
     AppTile(Page.MEASURE,"Online Measuring Tool","Workshop dimensions"),
-    AppTile(Page.SCALE,"Scale","Virtual weight")
+    AppTile(Page.SCALE,"Scale","Virtual weight"),
+    AppTile(Page.AR,"Augmented Reality","Project testing")
 )
 
 internal fun Page.parentPage()=when(this) {
@@ -63,7 +64,16 @@ private fun AppIcon(app:AppTile,modifier:Modifier,onClick:()->Unit) {
             val r=size.minDimension*.39f
             val line=Stroke(2.dp.toPx())
             drawCircle(Brush.radialGradient(listOf(tint.copy(.22f),Color.Transparent)),size.minDimension*.5f)
-            if(app.page==Page.SCALE) {
+            if(app.page==Page.AR) {
+                val ring=List(6) { i ->
+                    val angle=i*Math.PI/3
+                    center+Offset(r*kotlin.math.sin(angle).toFloat(),-r*kotlin.math.cos(angle).toFloat())
+                }
+                ring.forEachIndexed { i,p ->
+                    drawLine(tint,p,ring[(i+1)%6],line.width)
+                    if(i%2==1) drawLine(tint,center,p,line.width)
+                }
+            } else if(app.page==Page.SCALE) {
                 drawRoundRect(tint,center-Offset(r,r),androidx.compose.ui.geometry.Size(r*2,r*2),
                     androidx.compose.ui.geometry.CornerRadius(r*.35f),style=line)
                 drawArc(tint,210f,120f,false,center-Offset(.76f*r,.76f*r),
