@@ -52,6 +52,7 @@ internal data class Project(
     val links: List<Link> = emptyList(),
     val minimumGrams: Float? = null, val maximumGrams: Float? = null,
     val measurements: List<LineGroup> = emptyList(),
+    val weights: List<WeightRecord> = emptyList(),
 ) {
     val current get() = parts.getOrNull(selected)
     fun change(edit: (Part) -> Part) = copy(parts = parts.mapIndexed { i, p ->

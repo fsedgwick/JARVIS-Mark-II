@@ -90,11 +90,13 @@ internal fun PartTile(shape:String, modifier:Modifier, add:()->Unit) {
 
 @Composable
 internal fun StudioCanvas(state:WorkshopState, modifier:Modifier, viewport:@Composable (Modifier)->Unit) {
+    var showWeight by remember(state.name) { mutableStateOf(false) }
     Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
             StudioKey(if(state.focused) "Controls" else "Full screen",state.focused) {
                 state.focused=!state.focused
             }
+            StudioKey(if(showWeight) "Hide Weight" else "Show Weight",showWeight) { showWeight=!showWeight }
             if(state.project.measurements.isNotEmpty()) {
                 StudioKey(if(state.showLines) "Hide Lines" else "Show Lines",state.showLines) {
                     state.toggleLines()
@@ -116,6 +118,7 @@ internal fun StudioCanvas(state:WorkshopState, modifier:Modifier, viewport:@Comp
                 Slider(state.spreadAmount,{ state.spreadAmount=it },Modifier.weight(1f),valueRange=.1f..1f)
             }
         }
+        if(showWeight) WeightStrip(state.project)
         viewport(Modifier.weight(1f).fillMaxWidth())
         if(state.explode && !state.running && state.project.parts.size>1) {
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {

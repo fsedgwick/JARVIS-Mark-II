@@ -191,6 +191,10 @@ fun ChatPanel(
     val cover=launcher!=null && launcher.page!=Page.DETAILS
     if (workshop != null) {
         LaunchedEffect(launcher?.page) {
+            if(launcher?.page==Page.SCALE) {
+                workshop.weighing=true
+                launcher.open(Page.HOME)
+            }
             if(launcher?.page==Page.MEASURE) {
                 workshop.measuring=true
                 launcher.open(Page.HOME)
@@ -702,6 +706,9 @@ fun ChatPanel(
         // The editor dialog must remain independent of the hidden chat layout.
         workshop?.let { state ->
             com.google.ai.edge.gallery.ui.workshop.Workshop(state)
+            if(state.weighing) com.google.ai.edge.gallery.ui.workshop.VirtualScale(state) {
+                state.weighing=false
+            }
             if(state.measuring) com.google.ai.edge.gallery.ui.workshop.MeasureBoard(state) {
                 state.measuring=false
             }
@@ -1915,7 +1922,7 @@ fun ChatPanel(
 
         if(!cover) SlashSkillOverlayLayer(state=slashSkillOverlayState)
         if(launcher!=null) when(launcher.page) {
-            Page.HOME,Page.WORKSHOP,Page.MEASURE -> launcher.home()
+            Page.HOME,Page.WORKSHOP,Page.MEASURE,Page.SCALE -> launcher.home()
             Page.CHAT -> if(workshop?.visible!=true) {
                 val signal=asrDictationViewModel?.uiState?.collectAsState()?.value
                 val playing=ttsController?.playbackState?.collectAsState()?.value ==

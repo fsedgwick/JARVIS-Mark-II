@@ -64,6 +64,8 @@ internal class WorkshopState(
         }
     }
 
+    var weighing by mutableStateOf(false)
+    var scaleCommand: ((ScaleVoice)->Unit)? = null
     var measuring by mutableStateOf(false)
     var boardCommand: ((MeasurementVoice)->Unit)? = null
     var wireframe by mutableStateOf(true)
@@ -93,8 +95,9 @@ internal class WorkshopState(
         try {
             library = withContext(Dispatchers.IO) { storage.read() }
             library[savedName]?.let { disk ->
-                if (saved.copy(measurements=disk.measurements)==disk) {
-                    project=project.copy(measurements=disk.measurements)
+                if (saved.copy(measurements=disk.measurements,weights=disk.weights)==disk) {
+                    project=project.copy(measurements=disk.measurements,weights=disk.weights)
+                    previous=previous?.copy(measurements=disk.measurements,weights=disk.weights)
                     saved=disk
                 }
             }
@@ -375,9 +378,23 @@ internal class WorkshopState(
     }
 
     fun command(text: String, voice: Boolean = false): Boolean {
+        if(voice) scaleVoice(text,weighing)?.let { action ->
+            when {
+                !unlocked() -> speak("Unlock the tablet to use the scale.")
+                measuring -> speak("Close Online Measurements before opening the scale.")
+                action==ScaleVoice.Open -> {
+                    weighing=true
+                    speak("Virtual weight is open.")
+                }
+                !weighing -> speak("The scale is already closed.")
+                else -> scaleCommand?.invoke(action) ?: speak("Please wait for the scale.")
+            }
+            return true
+        }
         if(voice) measurementVoice(text,measuring)?.let { action ->
             when {
                 !unlocked() -> speak("Unlock your tablet to use Online Measurements.")
+                weighing -> speak("Close virtual weight before opening Online Measurements.")
                 action==MeasurementVoice.Open -> {
                     measuring=true
                     speak("Online Measurements is open.")

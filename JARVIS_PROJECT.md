@@ -403,3 +403,11 @@ The permanent model size and estimated weight summary is removed. Keep Weight an
 ### Version 82 • Workshop advice follow-up
 
 The question “What about ways to make this fly horizontally in the air?” now offers the existing virtual pitch estimate without editing. “Do that yourself” routes the offer through the design check and local action. Direct edit requests recognise “travels” and “flies”. The simulation is unchanged and cannot establish real flight performance.
+
+### Version 83 • Scale
+
+Applications → Scale → Projects reads the local Workshop library. Grams are the default. Kilograms and tonnes convert the same calculated mass. Estimates use Workshop geometry, material density, carving and virtual ballast. These are digital estimates, not sensor readings or verified hardware specifications. Drag to rotate, Move to reposition, pinch to zoom, Fit to reset. Cursor taps toggle parts, showing individual estimates and the combined selection. Whole project clears selection.
+
+Save Weight records the current reading and selected names in the project. Edit Weights can rename, convert units, replace with the current reading or delete after confirmation. Previous readings remain snapshots after design changes. Workshop Show Weight displays a scrollable strip of the current estimate and saved readings. Older projects default to no saved readings.
+
+Use “Open virtual weight”, “Save this weight as Dagger Weight” and “Close virtual weight” with hands-free enabled and the tablet unlocked. Choose the project on screen. No new permissions. Test voice recognition and gestures on hardware.
