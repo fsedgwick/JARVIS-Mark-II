@@ -2,10 +2,18 @@ package com.google.ai.edge.gallery.ui.workshop
 
 import kotlin.math.*
 
+private val adviceLead = Regex("""^(?:(?:what about |what are (?:some |the )?)?ways to |how (?:can|could|do|would|should) (?:i|we|you) |tell me how to )""")
+
+internal fun flightAdvice(body: String): WorkshopAction? {
+    val prefix=adviceLead.find(body) ?: return null
+    val request=body.removePrefix(prefix.value)
+    return goalCommand(request)?.takeIf { it.value=="flight" }
+}
+
 internal fun goalCommand(body: String): WorkshopAction? {
     if (!wantsEdit(body) && !Regex("""^(try|optimise|optimize|keep|trim)\b""").containsMatchIn(body)) return null
     if (Regex("""\b(don't|do not|never|not|no|without changing (?:the )?(?:mass|weight))\b""").containsMatchIn(body)) return null
-    if (Regex("""\b(fly|flight|glide|travel)\b""").containsMatchIn(body) &&
+    if (Regex("""\b(fly|flies|flying|flight|glides?|travels?|travelling|traveling)\b""").containsMatchIn(body) &&
         Regex("""\b(level|flat|horin?zontal\w*)\b""").containsMatchIn(body)) return WorkshopAction("optimise","flight")
     val match = Regex("""cent(?:re|er) of (?:mass|gravity).*?\b(top|bottom|apex) of (?:the |my )?(.+?)(?: instead of .*|,.*)?$""")
         .find(body) ?: return null

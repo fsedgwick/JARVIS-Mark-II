@@ -116,8 +116,8 @@ internal fun Project.sameDesign(other: Project) =
     parts==other.parts && links==other.links &&
         minimumGrams==other.minimumGrams && maximumGrams==other.maximumGrams
 
-internal val followThrough = Regex("""^(?:(?:yes|no)[, ]+)?(?:you )?(?:do (?:it|that|this)|make (?:that change|those changes|the changes)|apply (?:it|that)|go ahead)(?: yourself)?$""")
-internal val instructionPrefix = Regex("""^(?:how (?:can|do|would|should) i|tell me how to|explain how to) """)
+internal val followThrough = Regex("""^(?:(?:yes|no)[, ]+)?(?:you )?(?:do (?:it|that|this)|make (?:that change|those changes|the changes)|apply (?:it|that)|go ahead)(?: (?:yourself|your self|for me|now))?$""")
+internal val instructionPrefix = Regex("""^(?:how (?:can|could|do|would|should) (?:i|we|you)|tell me how to|explain how to) """)
 
 // Dry-run the entire allowlisted plan. No file, lifecycle or destructive commands.
 internal fun Project.applyAssemblyPlan(plan:String):Project? {
@@ -138,4 +138,27 @@ internal fun Project.applyAssemblyPlan(plan:String):Project? {
         scene=next
     }
     return scene.fitAdditions()
+}
+
+// Accept one concrete, reversible recommendation. Do not execute arbitrary prose or file actions.
+internal fun Project.adviceEdit(reply:String):WorkshopAction? {
+    val text=requestBody(reply)
+    if(text.length !in 1..160 || Regex("""[;!?\n]|\b(?:or|if|not|never|don't|instead|then|and)\b""").containsMatchIn(reply.lowercase())) return null
+    val command=text.replaceFirst(Regex("""^(?:i recommend (?:you )?|i suggest (?:you )?|you (?:could|can|should) |we (?:can|could|should) |try )"""),"")
+        .replaceFirst(Regex("^making "),"make ").replaceFirst(Regex("^painting "),"paint ")
+        .replaceFirst(Regex("^moving "),"move ").replaceFirst(Regex("^adding "),"add ")
+        .replaceFirst(Regex("^use (.+) for (?:the )?(.+)$"),"make the $2 $1")
+    return proposedEdit(command)?.takeIf { it.verb in setOf("colour","material","size","delta","relative","move","turn","scale","increment","add","place") }
+}
+
+internal val weightAdvice=Regex("""how (?:can|could|would|should|do) (?:we|you) (?:make (?:this|it|the model|this model|the design) lighter|reduce (?:the |its )?weight)""")
+
+internal fun Project.lighterOption():Pair<WorkshopAction,String>? {
+    val part=parts.filter { it.shape !in electricalDrives && it.shape !in setOf("Battery","Controller","LED","Wire","Sensor","Camera") &&
+        density.getValue(it.material)>density.getValue("ABS") && locate(it.name)>=0 }
+        .maxByOrNull { it.grams-it.copy(material="ABS").grams } ?: return null
+    val change=WorkshopAction("material","ABS",part.name)
+    val grams=total-edit(change).first.total
+    if(grams<=0f) return null
+    return change to "I can change the ${part.name} from ${part.material} to ABS to save about ${grams.fmt()} grams in the model. Say do that yourself to apply."
 }

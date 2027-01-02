@@ -17,8 +17,17 @@ internal data class Face(val index: Int, val vertices: List<Vertex>, val shade: 
     }
 }
 
+// Unit rim samples are identical across all pieces, camera poses and simulation frames.
+private fun rimSamples(n:Int)=List(n) { j ->
+    val angle=(2*PI*j/n + if(n==4) PI/4 else 0.0).toFloat()
+    Vertex(sin(angle),0f,cos(angle))
+}
+private val squareRim=rimSamples(4)
+private val hardwareRim=rimSamples(12)
+private val roundRim=rimSamples(20)
+
 // Orthographic camera. Project the same polygons for drawing and touch picking.
-internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> = emptyMap()): List<Face> {
+internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> = emptyMap(), meshes: Map<Int,List<Part>> = emptyMap(), allSides:Boolean=false): List<Face> {
     val ax = Math.toRadians(pitch.toDouble()).toFloat()
     val ay = Math.toRadians(yaw.toDouble()).toFloat()
     val cy = cos(ay); val sy = sin(ay); val cx = cos(ax); val sx = sin(ax)
@@ -55,7 +64,7 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
                 val ux = b.x-a.x; val uy = b.y-a.y; val uz = b.z-a.z
                 val vx = d.x-a.x; val vy = d.y-a.y; val vz = d.z-a.z
                 val nx = uy*vz-uz*vy; val ny = uz*vx-ux*vz; val nz = ux*vy-uy*vx
-                if (nz >= 0f) return
+                if (!allSides && nz >= 0f) return
                 val light = (nx*.45f + ny*.7f - nz*.55f) / sqrt(nx*nx + ny*ny + nz*nz)
                 val shade=(.48f + light*.5f).coerceIn(.28f,1f)
                 if (cutters==null) faces += Face(index,original,shade,piece.colour)
@@ -88,13 +97,15 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
             fun ring(i: Int, ratio: Float = 1f): List<Vertex> {
                 val angle = PI.toFloat() * (i.toFloat()/rings - .5f)
                 val r = if (sphere) cos(angle).coerceAtLeast(.001f) else if (cube) sqrt(2f) else 1f
+                val rim = when(segments) { 4 -> squareRim; 12 -> hardwareRim; else -> roundRim }
+                val radius = if (taper && i == rings) 0f else r*ratio
+                val y=sin(angle)
                 return List(segments) { j ->
-                    val theta = (2*PI*j / segments + if (cube) PI/4 else 0.0).toFloat()
-                    val radius = if (taper && i == rings) 0f else r*ratio
-                    point(sin(theta)*radius, sin(angle), cos(theta)*radius)
+                    point(rim[j].x*radius,y,rim[j].z*radius)
                 }
             }
-            var bottom = ring(0)
+            val baseRing = ring(0)
+            var bottom = baseRing
             for (i in 1..rings) {
                 val top = ring(i)
                 for (j in bottom.indices) {
@@ -106,7 +117,7 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
             if (hollow) {
                 val lower = ring(0,.6f)
                 val upper = ring(1,.6f)
-                val outer = ring(0)
+                val outer = baseRing
                 for (j in lower.indices) {
                     val k = (j+1)%segments
                     quad(lower[k],lower[j],upper[j],upper[k])
@@ -116,7 +127,7 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
             } else if (!sphere) {
                 for (sign in listOf(-1,1)) {
                     if (taper && sign == 1) continue
-                    val rim = if (sign == 1) bottom else ring(0).reversed()
+                    val rim = if (sign == 1) bottom else baseRing.asReversed()
                     val centre = point(0f,sign.toFloat(),0f)
                     if (cube) quad(rim[0], rim[1], rim[2], rim[3])
                     else for (j in rim.indices) {
@@ -129,8 +140,9 @@ internal fun Project.faces(seconds: Float? = null, cached: Map<Int,List<Face>> =
         if (part.shape in hardwareSizes) {
             val drive = links.firstOrNull { it.child==part.name && it.kind=="motor" }
             val phase = if (seconds!=null && drive!=null) seconds*drive.speed/100f else null
-            part.mesh(phase).forEachIndexed { i,piece -> render(piece,cut=i !in moving) }
+            (meshes[index] ?: part.mesh(phase)).forEachIndexed { i,piece -> render(piece,cut=i !in moving) }
         } else render(part)
+        if(part.kit=="Powered#demo") part.demoTrim().forEach { render(it,cut=false) }
         if (part.carving!=null) render(part,walls=true)
     }
     return faces.sortedBy { it.depth }
@@ -149,6 +161,7 @@ internal fun Project.stationaryFaces(): Map<Int,List<Face>> {
 
 // Keep only the last frame. Selection and zoom are applied after projection.
 internal class EditFaces {
+    private var meshes = emptyMap<Int,List<Part>>()
     private var previous: Project? = null
     private var groups = emptyMap<Int,List<Face>>()
     private var result = emptyList<Face>()
@@ -159,7 +172,19 @@ internal class EditFaces {
             if(old.parts==scene.parts) return result
             groups.filterKeys { old.parts[it]==scene.parts.getOrNull(it) }
         } else emptyMap()
-        result=scene.faces(cached=reuse)
+        // Hardware geometry is local to the part and survives camera-only changes.
+        if(old?.parts!=scene.parts) {
+            val last=meshes
+            meshes=buildMap {
+                scene.parts.forEachIndexed { i,part ->
+                    if(part.shape in hardwareSizes) {
+                        val existing=last[i]?.takeIf { old?.parts?.getOrNull(i)==part }
+                        put(i,existing ?: part.mesh(null))
+                    }
+                }
+            }
+        }
+        result=scene.faces(cached=reuse,meshes=meshes)
         groups=result.groupBy { it.index }
         previous=scene
         return result
@@ -194,4 +219,29 @@ internal fun Project.cameraView(label:String): Project {
         else -> -30f to 22f
     }
     return copy(yaw=yaw,pitch=pitch,zoom=1f).fitAdditions()
+}
+
+// Used by a single worker coroutine per preview. Keep simulation time independent of draw rate.
+internal class PreviewFrame(val seconds:Float,val faces:List<Face>,val collision:String?)
+
+internal fun previewDue(previous:Float,next:Float,speaking:Boolean):Boolean =
+    !speaking || previous<0f || next-previous>=.032f
+
+internal class PreviewRenderer(private val scene:Project) {
+    private val fixed=scene.stationaryFaces()
+    private val freeArm=scene.hasFreeArm()
+    private var contacts=scene.contacts(0f)
+    private var checked=0f
+
+    fun frame(seconds:Float):PreviewFrame {
+        if(seconds-checked>=.05f) {
+            val current=scene.contacts(seconds)
+            val collision=(current-contacts).firstOrNull()
+            contacts=current
+            checked=seconds
+            if(collision!=null) return PreviewFrame(seconds,emptyList(),collision)
+        }
+        val pose=if(freeArm) scene.previewArms(seconds) else scene
+        return PreviewFrame(seconds,pose.faces(seconds,fixed),null)
+    }
 }

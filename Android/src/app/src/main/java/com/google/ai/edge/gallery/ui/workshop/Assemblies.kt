@@ -108,6 +108,7 @@ internal fun Project.generate(kind:String):Project? {
     if(kind=="stage") return onStage()?.fitAdditions()
     val scene=when(kind) {
         "arm" -> poweredArm()
+        "garage" -> garageDoor()
         "rover" -> rover()
         else -> {
             if(kind !in shapes) return null
@@ -133,6 +134,7 @@ internal fun assemblyRequest(text:String):String? {
         "add a rotating base","put this on a turntable","add a powered turntable")) return "stage"
     val spec=buildRequest.matchEntire(body)?.groupValues?.get(1) ?: return null
     if(Regex("""\b(?:no|not|without|remove|delete|simple|basic|instead|don't)\b""").containsMatchIn(spec)) return null
+    if(garageSpec(spec)) return "garage"
     mechanismRequest(spec)?.let { return it }
     // Send custom accessories, measurements and multi-step instructions to the planner.
     val base=spec.substringBefore(" with ").substringBefore(" including ").substringBefore(" that has ")
@@ -151,4 +153,40 @@ internal fun assemblyRequest(text:String):String? {
     if(main in setOf("rover","robot car","robotic car","four wheel rover","four wheeled rover")) return "rover"
     if(!powerWord.containsMatchIn(spec) || main in setOf("motor","servo","stepper")) return null
     return shapes.firstOrNull { it.equals(main,true) }
+}
+
+// A vertical lift model. The front panel slides past the header on two upright rails.
+private fun garageDoor()=Assembly().apply {
+    put(Part("Frame","Beam",y=.1f,z=-.23f,width=3.6f,height=.24f,depth=.34f,colour="navy"))
+    for((side,x) in listOf("Left" to -1.56f,"Right" to 1.56f)) {
+        put(Part("$side rail","Rail",x,0f,0f,4.2f,.22f,.32f,"silver","Aluminium",rz=90f),"Frame")
+        put(Part("$side foot","Cube",x,-2.16f,0f,.54f,.12f,1.1f,"navy"),"$side rail")
+    }
+    power("Frame",0f,.2f,-.77f)
+    drive("Motor","Motor","Frame",0f,.1f,-.24f,0f,36f)
+    put(Part("Drum","Spool",0f,.52f,-.24f,.38f,.3f,.38f,"gold"),"Motor")
+    put(Part("Garage door","Cube",0f,-1.06f,.1f,2.88f,2f,.08f,"silver","ABS"))
+    links+=Link("Garage door","Motor","slider","y",100f,36f)
+    for(i in 1..4) put(Part("Slat $i","Cube",0f,-2.06f+i*.4f,.15f,2.86f,.03f,.02f,"navy"),"Garage door")
+    put(Part("Handle","Handle",0f,-1.84f,.21f,.54f,.12f,.14f,"gold"),"Garage door")
+    put(hardware("Sensor").single().copy(x=-1.56f,y=-1.82f,z=.3f,width=.4f,height=.19f,depth=.26f,
+        ratings=Ratings(source="Battery")),"Left rail")
+}.scene()
+
+private val garageRequest=Regex("""^(?:(?:miniature|mini|small|automatic|powered|motorised|motorized|electric|working|vertical|sliding|model) )*garage door(?: (?:with|including|that has) (.+))?$""")
+
+private fun garageSpec(spec:String):Boolean {
+    val details=garageRequest.matchEntire(spec)?.groupValues?.get(1) ?: return false
+    if(details.isEmpty()) return true
+    return details.split(Regex(""",? and |, """)).all {
+        it.trim().removePrefix("a ").removePrefix("an ") in setOf("motor","electric motor","supporting frame",
+            "frame","sensor","distance sensor","battery","controller","power supply","rails","guide rails")
+    }
+}
+
+internal fun Project.liftDrive(joint:Link):Part? {
+    if(joint.kind!="slider" || joint.axis!="y") return null
+    val panel=parts.firstOrNull { it.name==joint.child } ?: return null
+    if(panel.role()!="Garage door" || panel.kit.isEmpty()) return null
+    return parts.firstOrNull { it.name==joint.parent && it.shape=="Motor" && it.kit==panel.kit }
 }

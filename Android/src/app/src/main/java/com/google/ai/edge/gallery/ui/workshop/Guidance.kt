@@ -128,29 +128,36 @@ internal fun Project.follow(old: Project): Project {
 
 // Apply local motion before ancestor motion. Preview never changes the stored rest pose.
 internal fun Project.transforms(name: String, seconds: Float): List<(Vertex)->Vertex> =
-    chain(name).mapNotNull { joint ->
-        if (joint.kind=="fixed") return@mapNotNull null
-        val child = parts.first { it.name==joint.child }
-        val pivot = parts.find { it.name==joint.parent } ?: child
-        val phase = seconds*joint.speed/100f
-        if (joint.kind=="motor" && child.shape in drives) {
-            if (child.name==name) return@mapNotNull null
-            return@mapNotNull child.outputTransform(phase)
-        }
-        val value = if (joint.kind=="motor") phase*360 else sin(phase*2*PI.toFloat())*joint.limit
-        val x = if(joint.axis=="x") value else 0f
-        val y = if(joint.axis=="y") value else 0f
-        val z = if(joint.axis=="z") value else 0f
-        val r = Rotation(x,y,z)
-        val transform: (Vertex)->Vertex = { v ->
-            if (joint.kind=="slider") Vertex(v.x+x/MM,v.y+y/MM,v.z+z/MM)
-            else {
-                val origin = if(joint.kind=="hinge") pivot else child
-                val point = r.apply(v.x-origin.x,v.y-origin.y,v.z-origin.z)
-                Vertex(point.x+origin.x,point.y+origin.y,point.z+origin.z)
+    chain(name).let { joints ->
+        val lift=joints.firstNotNullOfOrNull { liftDrive(it) }
+        joints.mapNotNull { joint ->
+            if (joint.kind=="fixed") return@mapNotNull null
+            val child = parts.first { it.name==joint.child }
+            val pivot = parts.find { it.name==joint.parent } ?: child
+            val phase = seconds*joint.speed/100f
+            if (joint.kind=="motor" && child.shape in drives) {
+                if (child.name==name || child==lift) return@mapNotNull null
+                return@mapNotNull child.outputTransform(phase)
             }
+            val value = when {
+                joint.kind=="motor" -> phase*360
+                lift!=null && joint.parent==lift.name -> (1-cos(phase*2*PI.toFloat()))*joint.limit/2
+                else -> sin(phase*2*PI.toFloat())*joint.limit
+            }
+            val x = if(joint.axis=="x") value else 0f
+            val y = if(joint.axis=="y") value else 0f
+            val z = if(joint.axis=="z") value else 0f
+            val r = Rotation(x,y,z)
+            val transform: (Vertex)->Vertex = { v ->
+                if (joint.kind=="slider") Vertex(v.x+x/MM,v.y+y/MM,v.z+z/MM)
+                else {
+                    val origin = if(joint.kind=="hinge") pivot else child
+                    val point = r.apply(v.x-origin.x,v.y-origin.y,v.z-origin.z)
+                    Vertex(point.x+origin.x,point.y+origin.y,point.z+origin.z)
+                }
+            }
+            transform
         }
-        transform
     }
 
 // Supply a drive for existing kits too, without overriding user-defined joints.

@@ -130,3 +130,39 @@ internal fun isBuildRequest(text:String):Boolean {
     return buildVerb.containsMatchIn(body) && !Regex("""^make (?:it|this|that|the|my|these|those|all)\b""").containsMatchIn(body)
 }
 internal fun modelRefusal(text:String)=Regex("""(?i)\b(?:i (?:can(?:not|'t|’t)|am unable|don't have|do not have)|i'm unable|as an (?:ai|language model)|no access)\b""").containsMatchIn(text)
+
+private val separateProject="""(?:a |an |another |the )?(?:brand new|new|fresh|different|separate) project|another project"""
+private val projectPrefix=Regex("""^(?:(?:open|start|create|make) (?:$separateProject)(?:,? (?:and |then )+)|(?:in|on) (?:$separateProject)[, ]+)""")
+private val projectSuffix=Regex("""[, ]+(?:in|as|on|into) (?:$separateProject)$""")
+
+internal fun projectBuild(text:String):Pair<String,String>? {
+    val body=requestBody(text)
+    val stripped=body.replaceFirst(projectPrefix,"").replaceFirst(projectSuffix,"")
+    val request=openingBuild(stripped) ?: stripped
+    val standalone=Regex("""^(?:build|generate|create|design|construct|draw|make) (?:me )?(?:(?:an?|the) )?(.+)$""")
+        .matchEntire(request) ?: return null
+    if(request.startsWith("make ") && !Regex("""^make (?:me )?an? """).containsMatchIn(request)) return null
+    if(draftRequest.matches(request) || request.contains(Regex("""\b(?:this|that|current|existing|selected|my project|new project|the project)\b"""))) return null
+    val title=standalone.groupValues[1].take(48).trim().replaceFirstChar { it.uppercase() }
+    return stripped to title
+}
+
+internal fun copyBuildRequest(body:String):Boolean {
+    val request=body.replaceFirst(projectPrefix,"").replaceFirst(projectSuffix,"")
+    return request!=body && Regex("""(?:build|make|create|copy|generate|design) (?:it|this|that|this model|this design)""").matches(request)
+}
+
+// Decide which app owns the request before attempting to recognise a particular model.
+internal fun workshopLaunch(text:String):String? {
+    val raw=requestBody(text)
+    val body=requestBody(raw.replaceFirst(atStart,"").replaceFirst(atEnd,""))
+        .replaceFirst(assist,"")
+        .replaceFirst(Regex("""^(?:go ahead and |i'd like you to |i want you to |try to )"""),"")
+        .replaceFirst(Regex("""^(build|design), +"""),"$1 ")
+    val action=body.replaceFirst(projectPrefix,"").replaceFirst(projectSuffix,"")
+    if(!Regex("""^(?:build|design)\b""").containsMatchIn(action)) return null
+    if(Regex("""\b(?:don't|never|do not|explain how|tutorial)\b""").containsMatchIn(action)) return null
+    if(action in listOf("build","design")) return "workshop help"
+    if(draftRequest.matches(action)) return "build what we discussed in the workshop"
+    return body
+}

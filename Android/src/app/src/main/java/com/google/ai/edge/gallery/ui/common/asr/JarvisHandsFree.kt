@@ -157,7 +157,9 @@ internal fun JarvisHandsFreeControls(
     var enabled by remember { mutableStateOf(false) }
     var listenAfterTap by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    val recognitionState by viewModel.uiState.collectAsState()
+    // Keep microphone-level and partial-result updates out of the ChatPanel scope.
+    val recognition = viewModel.uiState.collectAsState()
+    val dictating by remember(recognition) { derivedStateOf { recognition.value.isDictating } }
     var lastHeard by remember { mutableStateOf("") }
 
     val latestStop by rememberUpdatedState(stopResponse)
@@ -564,7 +566,7 @@ internal fun JarvisHandsFreeControls(
         if (enabled) {
             Text(
                 when {
-                    voiceBusy && recognitionState.isDictating -> "SAY “JARVIS STOP” TO INTERRUPT"
+                    voiceBusy && dictating -> "SAY “JARVIS STOP” TO INTERRUPT"
                     voiceBusy && status == "LISTENING AFTER REPLY" -> status
                     voiceBusy -> "JARVIS SPEAKING"
                     assistantBusy() -> "PROCESSING"
@@ -576,13 +578,26 @@ internal fun JarvisHandsFreeControls(
         }
     }
 
+    VoiceIndicators(recognition,enabled,ttsController,workshop,lastHeard)
+    return enabled
+}
+
+@Composable
+private fun VoiceIndicators(
+    recognition: State<ChatAsrDictationUiState>,
+    enabled: Boolean,
+    ttsController: TtsPlaybackController?,
+    workshop: com.google.ai.edge.gallery.ui.workshop.WorkshopState?,
+    lastHeard: String
+) {
+    val recognitionState=recognition.value
     val micActive=enabled && recognitionState.isDictating
     val signal=if(micActive) recognitionState.audioLevel else 0f
-    val speaking=ttsController?.playbackState?.value == TtsPlaybackState.PLAYING
+    val speaking=ttsController?.playbackState?.collectAsState()?.value == TtsPlaybackState.PLAYING
     if (workshop?.visible==true) {
         androidx.compose.runtime.SideEffect {
             workshop.micActive=micActive
-            workshop.level=signal
+            workshop.level=if(workshop.focused && !speaking) signal else 0f
             workshop.speaking=speaking
         }
     } else {
@@ -590,5 +605,4 @@ internal fun JarvisHandsFreeControls(
             if(enabled) recognitionState.transcript else "",if(enabled) lastHeard else "")
     }
 
-    return enabled
 }

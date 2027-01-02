@@ -61,7 +61,7 @@ internal fun Part.mesh(phase: Float?): List<Part> = buildList {
         repeat(n) { piece("Cube",w,h,d,y,c,x=r,turn=spin+360f*it/n) }
     }
     when(shape) {
-        in extras -> extras.getValue(shape).draw(Detail(colour,this))
+        in extras -> extras.getValue(shape).draw(Detail(colour,this,output>0f))
         "LED" -> {
             val lens=if (output>0f) colour else "grey"
             piece("Sphere",.94f,.48f,.94f,.25f,lens)

@@ -333,3 +333,119 @@ One child per parent face, 32 parts including generated supports and power. Plac
 Requests like “Help me generate a 3D model of a robotic arm inside the workshop” now use the same local builder as direct commands. Capability questions get local examples. How-to questions remain read-only. When the chat model refuses a new build, retry through the draft planner within the original timeout and validate its proposed commands before confirmation. The retry shares the same on-device model, so it can still fail. Test microphone transcription and real model output on the tablet.
 
 Part lookup now shares creation aliases and supports colour/material descriptions, spoken numbers and ordinals. Exact saved names retain priority. An ambiguous description returns candidate names instead of selecting an arbitrary match.
+
+### Version 69 • Workshop response during speech
+
+Keep microphone level and partial transcript reads in VoiceIndicators, skip CircleChat behind Workshop and isolate the model canvas in its own graphics layer. EditFaces reuses hardware meshes during orbit. PreviewRenderer computes simulation geometry and contacts serially on Dispatchers.Default and publishes one frame at a time for draw-only invalidation. During speech the preview skips frames less than 32 ms apart, using actual elapsed time for motion. Speech audio and interruption logic are unchanged. Compare button response and orbit on the Galaxy tablet while speaking, with simulation stopped and running. Geometry parity tests cannot measure tablet latency.
+
+Standalone Workshop build commands now save a separate named project. Prefixes and suffixes such as “in a new project” are parsed before generation. “Build it in a new project” copies the current design when one is open. Direct additions and adjustments stay on the bench. A single library write preserves dirty nonempty work as a separate entry and allocates unique names without replacing old versions. Custom proposals validate on a blank scene and still require confirmation. Later edits need Save.
+
+“Close project Rover” checks the open name, confirms before discarding unsaved changes, clears the bench and returns to the JARVIS launcher. Saved projects remain on disk. “Do that yourself” can apply one concrete reversible recommendation to the original selection if the design hasn't changed. Try “How could we make this lighter?” followed by “Do that yourself” and Undo. Material substitutions are conceptual estimates only. Ambiguous advice may still need a proposed edit or clarification.
+
+“Design a miniature automatic garage door with a motor, a supporting frame and a sensor” builds a local vertical lift kit saved as Garage door. Its panel and handle travel 100 mm in preview, tied to the motor power factor. The sensor is illustrative, with no obstacle detection or real controller logic. This is a concept animation and does not validate physical lift capacity.
+
+### Version 70 • Launch Workshop before routing design requests
+
+Direct build and design commands from Home or Chatbot open the editor before model matching. This includes unfamiliar designs and references to recent discussion. The Workshop dialog is independent of the hidden chat layout. Ordinary how-to questions stay in chat. Locked devices require unlocking and repeating the request. Test with Workshop closed between requests, including an unfamiliar design, to check real speech transcription.
+
+### Version 71 • Voice recognition and rendering during playback
+
+Hands-free recognition requests up to four alternatives and supplies public Workshop vocabulary on API 33+ where supported. Only known term confusions with a matching alternative and unchanged surrounding text can be substituted. Project commands, manual dictation and the playback interruption listener bypass alternative selection. Engines may ignore hints or return a single result.
+
+Workshop speech skips invisible word highlighting and the interruption listener skips mic meter updates during playback. While speaking and moving, the model uses fewer decorative drawing passes. Static detail returns after motion. Reuse rim samples and base vertices across projections. Verify lag, real transcripts and “Jarvis stop” on hardware.
+
+### Deferred tablet controls and voice documents
+
+Version 71 is the active baseline. Leave versions 72 and 73 deferred until the user explicitly asks to retry. A download warning about access was reported. Confirm the exact warning before retrying and keep Android protections enabled. Future releases should use version codes above 73.
+
+Recover tablet commands and optional Accessibility navigation from 4dce0a76, then Word drafts and text file creation from 434831dd. Review permissions separately. Creating new documents in Downloads via MediaStore can be offered independently of Accessibility. Preserve the current signing key and model storage.
+
+### Version 74 • Online Measuring Tool
+
+Applications → Online Measuring Tool → Projects reads saved Workshop designs locally, even without Gemma. No extra permissions or network connection. Top, Front and Side show orthographic projections of the rendered mesh. One scene unit is 50 mm. Overall spans follow the dashed bounds. Drag to measure horizontal length, vertical width and straight-line distance in that plane. Endpoints snap within 8 dp of the outer bounds. Clear restores overall readings. M, CM and MM convert existing selections. Mesh approximations and finger placement affect precision. This measures digital geometry only.
+
+Versions 72–73 remain deferred. Version 74 builds on version 71.
+
+### Version 75 • Measuring board navigation
+
+Choose Move to drag a whole project with one finger. Two fingers pan and pinch in either mode. Fit resets the view. Measurements stay in model coordinates and move with the displayed design. Measure shows dimension badges along the two axes with evenly divided guide ticks. The view is temporary and never changes saved Workshop geometry.
+
+### Version 76 • Named measurements
+
+The launcher scrolls in two columns. In Measure mode, tap parts to toggle yellow selection and projected bounds, or drag multiple lines. Save beside Home names the current plane’s draft as a group. Each view retains its draft until leaving the board or changing projects. Saved group buttons show or hide their measurements and switch views. Clear affects only unsaved marks in that view.
+
+Groups live in the project JSON with an empty default for older designs. Each line stores world coordinates in its part’s centre plane or the assembly centre plane for freehand marks. Saved Lines in Workshop projects these snapshots through the camera for the assembled model. Measurements do not automatically follow later geometry edits or animated parts. The board checks the stored project before appending measurements.
+
+### Version 77 • Line editing and part snapping
+
+On the measuring board, Edit Lines lists every saved line in the open project and switches to its view. The square cursor selects saved and draft lines. Drag the middle to move, drag either end ring to resize, use the colour, bold and side metric controls, or delete. Save edits commits saved-line changes together. Discard edits restores the previous groups. Draft lines still need a named Save. Deleting a group's last line removes the group on save.
+
+Endpoint snapping uses projected bounds of each part and straight-axis alignment within 9 dp. Continuing past that range releases the snap. This is a projected extent guide, not contour tracing. Appearance and per-line unit overrides persist in the existing project JSON with defaults for older lines and render in Workshop. Check touch targets and multi-finger switching on the Galaxy tablet.
+
+### Version 78 • Measuring board snap feedback
+
+Snap on is the default. Drag near a projected part boundary or up to 72 dp alongside the part. The tool acquires an edge within 24 dp. Green guides and Locked show the matched axes. When drawing or resizing, a captured edge holds through 36 dp of overshoot while it remains the nearest side of that part. Drag farther to release. Moving a whole line with the cursor aligns its closest endpoints without changing its size. Snap off allows free positioning. These guides use projected part bounds.
+
+### Version 79 • Rotate
+
+Includes version 78 snapping. Choose Rotate on the measuring board to inspect the whole project from any angle. Drag one finger to orbit, use two to pan and pinch, and tap Fit to reset. Visible saved groups and the active view’s draft rotate with the model. Back to board restores the original flat view for measuring. This temporary camera does not modify Workshop geometry or stored dimensions.
+
+### Version 80 • Voice measurements
+
+Workshop no longer shows Saved Lines or duplicate part dimensions. The editing sliders still show their values. Existing groups remain in project storage and are visible on the measuring board and its Rotate preview.
+
+With the hands-free session running on an unlocked tablet, say “Open Online Measurements” or “Open Online Measuring Tool”. Choose Projects and draw lines or select parts. “Save this as Dagger Lines” and the recognition variant “Save this a Dagger Lines” name the active view’s draft. The manual and voice paths share validation and storage. Voice confirmation follows a successful write. A duplicate name never replaces an existing group. “Close Online Measurements” returns to the underlying screen after saving or clearing outstanding work. Voice saving is scoped to the open board to preserve existing Workshop project commands.
+
+### Version 81 • Optional Workshop lines
+
+The permanent model size and estimated weight summary is removed. Keep Weight and the part editing sliders available on demand. Projects with saved measurements have Show Lines beside Full screen. Hide Lines switches the overlay off without editing saved data. Enabling it returns to the assembled, stationary view. Opening a project or closing Workshop resets visibility.
+
+### Version 82 • Workshop advice follow-up
+
+The question “What about ways to make this fly horizontally in the air?” now offers the existing virtual pitch estimate without editing. “Do that yourself” routes the offer through the design check and local action. Direct edit requests recognise “travels” and “flies”. The simulation is unchanged and cannot establish real flight performance.
+
+### Version 83 • Scale
+
+Applications → Scale → Projects reads the local Workshop library. Grams are the default. Kilograms and tonnes convert the same calculated mass. Estimates use Workshop geometry, material density, carving and virtual ballast. These are digital estimates, not sensor readings or verified hardware specifications. Drag to rotate, Move to reposition, pinch to zoom, Fit to reset. Cursor taps toggle parts, showing individual estimates and the combined selection. Whole project clears selection.
+
+Save Weight records the current reading and selected names in the project. Edit Weights can rename, convert units, replace with the current reading or delete after confirmation. Previous readings remain snapshots after design changes. Workshop Show Weight displays a scrollable strip of the current estimate and saved readings. Older projects default to no saved readings.
+
+Use “Open virtual weight”, “Save this weight as Dagger Weight” and “Close virtual weight” with hands-free enabled and the tablet unlocked. Choose the project on screen. No new permissions. Test voice recognition and gestures on hardware.
+
+### Version 84 • Augmented Reality
+
+Applications → Augmented Reality → Projects loads a saved Workshop snapshot. Virtual is the default. Camera uses the existing permission flow and rear CameraX preview. Move enables tap placement and dragging. The 100 mm reference uses two taps on the same plane and estimates screen scale only. Recalibrate after moving the camera or zooming. No ARCore, real surface tracking, scene collisions, camera recording or automatic true size. Inspection separates parts and tapping one enlarges it. Workshop returns to the saved design through the normal unsaved-change prompt.
+
+Gravity, structural bending, balance, thermal expansion and water are static estimates with adjustable assumptions. Set a nonzero tip load for bending. Motors, electrical, mechanical and collision use the Workshop preview, ratings and box approximations. Collision samples the first two seconds at 0.2 second intervals. These tests cannot verify real-world safety. History keeps the last 50 saved text reports in private local storage, independent of project edits. No new permissions or model changes.
+
+With hands-free on and tablet unlocked, try “Open augmented reality”, “Load my robotic arm”, “Place it on my desk”, “Run a motor simulation”, “Pause the simulation”, “Save these test results”, “Send this project back to Workshop” and “Close augmented reality”. Test the camera, touch, voice and performance on device.
+
+### Version 85 • AR Workshop and pinch pickup
+
+Augmented Reality starts with an unsaved powered arm demo. The full-screen stage has solid colours, X-ray, Focus, a retractable test panel, Parts controls and voice actions such as “Raise the arm” and “Close the claw”. Operating parts affects only the lab copy. Reset restores the loaded project. Workshop opens its original saved version.
+
+AR • 1:1 uses optional Google ARCore 1.48.0 and Google Play Services for AR on compatible devices. Grant camera permission, scan a textured desk and tap a detected horizontal surface. Workshop units convert at 50 mm each. Walk around, drag to rotate or use Move and tap another spot. Height and the floor grid are design references. The selected Z angle describes the part's design rotation. Anchors last for the current AR session and can drift. Tracking cannot guarantee metrology accuracy or physical collision detection. Manual Camera uses a screen overlay without world tracking.
+
+Hands downloads Google's MediaPipe hand_landmarker float16 v1 from storage.googleapis.com on first activation and caches it privately. Camera images are processed on device. Pinch over a visible component and open your fingers to let go. Tracked AR uses a fixed initial viewing depth during a grab, then makes a new session anchor. Losing sight of the hand cancels the grab. Manual camera supports screen-space dragging only. Hardware checks still needed for ARCore compatibility, camera lifecycle, hand model retrieval, gesture responsiveness, thermal load and alignment.
+
+### Version 86 • Placement feedback and camera selection
+
+AR • 1:1 uses the rear camera. Tap an empty spot for placement or tap a component to select. Move allows replacement anywhere. Before tracking is ready a cyan outline is only a screen preview. ARCore tries a horizontal plane first, then Instant Placement with an initial 1 m distance estimate. Move slowly to refine scale and position. Failed hits give feedback and preserve an existing anchor. Rear and Front are manual screen overlays with selectable camera previews. Hands near Projects draws finger joints and turns yellow for a pinch. The front preview is mirrored. Only one camera is active. Check real-world placement, pinch and camera switching on hardware.
+
+### Version 87 • Direct part interaction
+
+Includes version 86 camera and placement changes. Place the design first, then turn on Interact. Touch a component or enable Hands and pinch directly over it. Drag and release to manipulate the lab copy. Turn Interact off to move the whole model again. Buttons depress and return, switches and LEDs toggle visually, arm and claw parts use Workshop joint actions, hinges and sliders use their specified axis and limits, rotating parts turn, pistons extend and other parts can be pulled with attached descendants. Reset reloads the original. Interactions are simulated previews, without automatic circuit wiring, force sensing or full rigid-body constraints. Test both camera directions, tracking loss, release and gestures on hardware.
+
+### Version 88 • AR Workshop presentation
+
+All five views use the same off-main-thread depth-buffered solid renderer with material highlights, a soft contact shadow and a visible-part ID buffer. X-ray is opt-in under Tools. Tapping before ARCore has a pose shows a shaded, rotatable screen preview using an orthographic projection, with the same interactions as a tracked model. Only an anchored pose is intended for life-size placement. A printed page can provide features on glossy tables. ARCore failure messages distinguish lighting, motion and feature loss.
+
+The view selector beside Home switches between Virtual, AR, Rear, Front and Inspection. Tools contains secondary controls and project details. A separate articulated demo has metal hubs, a bolted base, dark inserts, orange conduits and textured jaws. Existing saved geometry, Workshop generation, model storage and signing stay unchanged. Device tests should check placement transition, orientation, visual quality, interaction and sustained rendering speed.
+
+### Version 89 • Gesture control and hologram view
+Front or Rear → Hands → Tools → Hologram → Focus. With Interact off, pinch over the model to drag, pinch beside it to orbit, then open to release. Enable Interact for individual parts. Front mirrors the camera. These are screen overlays. Use AR 1:1 for tracked placement.
+Continuous MediaPipe video tracking, smaller frames, adaptive filtering, GPU preview and cached drag rendering aim to reduce delay. Check latency, framing and gestures on the tablet in good light.
+
+### Version 90 • Project body placement
+Workshop → Body placement → choose target → save project. Opening a tagged project in AR uses Rear unless a manual camera is already selected. Front uses a mirrored view. Try on follows one visible hand (Hand/Wrist) or a visible body area via MediaPipe Pose Landmarker Lite. Google model files download once on demand. Images are processed on device. Disable Try on for normal placement. Hands, X-ray and Interact leave fitting mode.
+This is a screen overlay with estimated size and in-plane rotation. Pinch the screen to adjust scale and drag to orbit. No depth occlusion or exact physical sizing. Test camera alignment, model downloads and latency on tablet.

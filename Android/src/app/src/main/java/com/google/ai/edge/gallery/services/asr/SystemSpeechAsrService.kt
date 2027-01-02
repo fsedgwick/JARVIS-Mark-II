@@ -746,6 +746,12 @@ class SystemSpeechAsrService(
       // default service and cannot be pinned to com.google.android.tts.
       putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
 
+      if (options.handsFree && !options.playbackMonitor) {
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 4)
+        if (Build.VERSION.SDK_INT >= 33 && !options.basicMicrophoneSession) {
+          putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(jarvisHints))
+        }
+      }
       if (options.basicMicrophoneSession && options.externalAudioSource == null) return@apply
 
       when {
@@ -925,6 +931,12 @@ class SystemSpeechAsrService(
     val finalizedSegments = StringBuilder()
     var latestPartialSegment = ""
     var autoRestartCount = 0
+
+    fun transcript(results: Bundle?): String {
+      val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return ""
+      if (!options.handsFree || options.playbackMonitor) return matches.firstOrNull().orEmpty()
+      return chooseJarvisTranscript(matches, results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES))
+    }
 
     fun appendSegment(rawSegment: String): String {
       latestPartialSegment = ""
@@ -1157,8 +1169,7 @@ class SystemSpeechAsrService(
             }
 
             override fun onSegmentResults(segmentResults: Bundle) {
-              val matches = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-              val cumulative = appendSegment(matches?.firstOrNull().orEmpty())
+              val cumulative = appendSegment(transcript(segmentResults))
               if (cumulative.isNotEmpty()) {
                 val unused = trySend(cumulative)
               }
@@ -1171,8 +1182,7 @@ class SystemSpeechAsrService(
             }
 
             override fun onResults(results: Bundle?) {
-              val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-              val cumulative = appendSegment(matches?.firstOrNull().orEmpty())
+              val cumulative = appendSegment(transcript(results))
               if (!hasAudioSourcePipe && tryAutoRestart()) {
                 if (cumulative.isNotEmpty()) {
                   val unused = trySend(cumulative)

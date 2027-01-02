@@ -191,6 +191,18 @@ fun ChatPanel(
     val cover=launcher!=null && launcher.page!=Page.DETAILS
     if (workshop != null) {
         LaunchedEffect(launcher?.page) {
+            if(launcher?.page==Page.AR) {
+                workshop.testing=true
+                launcher.open(Page.HOME)
+            }
+            if(launcher?.page==Page.SCALE) {
+                workshop.weighing=true
+                launcher.open(Page.HOME)
+            }
+            if(launcher?.page==Page.MEASURE) {
+                workshop.measuring=true
+                launcher.open(Page.HOME)
+            }
             if(launcher?.page==Page.WORKSHOP) {
                 workshop.visible=true
                 launcher.open(Page.HOME)
@@ -695,6 +707,17 @@ fun ChatPanel(
         }
 
         val asrDictationViewModel=rememberChatAsrDictationViewModel(context)
+        // The editor dialog must remain independent of the hidden chat layout.
+        workshop?.let { state ->
+            com.google.ai.edge.gallery.ui.workshop.Workshop(state)
+            if(state.testing) com.google.ai.edge.gallery.ui.workshop.ArLab(state) { state.testing=false }
+            if(state.weighing) com.google.ai.edge.gallery.ui.workshop.VirtualScale(state) {
+                state.weighing=false
+            }
+            if(state.measuring) com.google.ai.edge.gallery.ui.workshop.MeasureBoard(state) {
+                state.measuring=false
+            }
+        }
         // Keep the hands-free session, model, TTS and history mounted across app switches.
         val chatLayout=if(cover) Modifier.clearAndSetSemantics { }.layout { measurable,constraints ->
             val panel=measurable.measure(constraints)
@@ -713,7 +736,6 @@ fun ChatPanel(
                     }
                     com.google.ai.edge.gallery.ui.llmchat.MemoryPanel(viewModel) { ttsController?.stopMemorySpeech() }
                 }
-                workshop?.let { com.google.ai.edge.gallery.ui.workshop.Workshop(it) }
             }
             ChatTtsControlBanner(
                 ttsController = ttsController
@@ -1905,8 +1927,8 @@ fun ChatPanel(
 
         if(!cover) SlashSkillOverlayLayer(state=slashSkillOverlayState)
         if(launcher!=null) when(launcher.page) {
-            Page.HOME,Page.WORKSHOP -> launcher.home()
-            Page.CHAT -> {
+            Page.HOME,Page.WORKSHOP,Page.MEASURE,Page.SCALE,Page.AR -> launcher.home()
+            Page.CHAT -> if(workshop?.visible!=true) {
                 val signal=asrDictationViewModel?.uiState?.collectAsState()?.value
                 val playing=ttsController?.playbackState?.collectAsState()?.value ==
                     com.google.ai.edge.gallery.ui.common.tts.TtsPlaybackState.PLAYING
