@@ -99,15 +99,18 @@ sealed interface LiveCameraFrameMode {
   data object Cpu : LiveCameraFrameMode
 
   /**
-   * GPU path: the CameraX [Preview] renders the frames to a surface, with no per-frame CPU work,
-   * and `onBitmap` is not called. While paused with `skipFramesWhilePaused`, the frames go to a
+   * GPU path: the CameraX [Preview] renders the frames to a surface, with no per-frame CPU work
+   * unless [analyseFrames] also requests a separate CPU analysis stream. While paused with `skipFramesWhilePaused`, the frames go to a
    * surface that drops them on the CPU instead, which rebinds the camera on each switch.
    *
    * @property surfaceProvider Provides the surface for the frames, e.g. one that passes them to an
    *   OpenGL pipeline. When `null`, they are shown by a hardware [PreviewView]. Pass the same
    *   instance across recompositions, as a new one rebinds the camera.
    */
-  data class Gpu(val surfaceProvider: Preview.SurfaceProvider? = null) : LiveCameraFrameMode
+  data class Gpu(
+    val surfaceProvider: Preview.SurfaceProvider? = null,
+    val analyseFrames: Boolean = false,
+  ) : LiveCameraFrameMode
 }
 
 /**
@@ -167,6 +170,7 @@ fun LiveCameraView(
   skipFramesWhilePaused: Boolean = false,
   frameMode: LiveCameraFrameMode = LiveCameraFrameMode.Cpu,
   onPermissionDeniedChanged: (Boolean) -> Unit = {},
+  analysisReady: () -> Boolean = { true },
   permissionDeniedContent: (@Composable () -> Unit)? = null,
 ) {
   val context = LocalContext.current
@@ -217,6 +221,7 @@ fun LiveCameraView(
   // The focus point controller of the currently bound camera, or null if there is none.
   var focusPointController by remember { mutableStateOf<((Offset?) -> Unit)?>(null) }
 
+  val currentAnalysisReady by rememberUpdatedState(analysisReady)
   val currentOnBitmap by rememberUpdatedState(onBitmap)
   val currentOnPhotoCaptureProviderChanged by rememberUpdatedState(onPhotoCaptureProviderChanged)
   val currentOnFocusPointControllerChanged by rememberUpdatedState(onFocusPointControllerChanged)
@@ -244,7 +249,7 @@ fun LiveCameraView(
   }
 
   val onBitmapFn: (Bitmap, ImageProxy) -> Unit = { bitmap, imageProxy ->
-    if (currentRenderPreview && !currentIsPaused) {
+    if (frameMode == LiveCameraFrameMode.Cpu && currentRenderPreview && !currentIsPaused) {
       imageBitmap = bitmap.asImageBitmap()
     }
     currentOnBitmap(bitmap, imageProxy)
@@ -264,9 +269,10 @@ fun LiveCameraView(
         outputImageFormat = outputImageFormat,
         cameraSelector = cameraSelector,
         fallBackToAvailableCamera = fallBackToAvailableCamera,
-        enableImageAnalysis = frameMode == LiveCameraFrameMode.Cpu,
+        enableImageAnalysis = frameMode == LiveCameraFrameMode.Cpu ||
+          (frameMode as? LiveCameraFrameMode.Gpu)?.analyseFrames == true,
         previewSurfaceProvider = previewSurfaceProvider,
-        shouldSkipFrame = { currentSkipFramesWhilePaused && currentIsPaused },
+        shouldSkipFrame = { (currentSkipFramesWhilePaused && currentIsPaused) || !currentAnalysisReady() },
         onError = currentOnError,
       )
   }

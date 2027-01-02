@@ -6,6 +6,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LabTest {
+    @Test fun handFilterDampsTremorWithoutDelayingReleaseOrLargeMoves() {
+        val filter=PinchFilter()
+        val start=Pinch(Offset(.5f,.5f),true)
+        assertEquals(start,filter.sample(start,100))
+        val small=filter.sample(Pinch(Offset(.504f,.5f),true),132)!!
+        assertTrue(small.point.x>.5f && small.point.x<.504f)
+        val moved=Pinch(Offset(.8f,.5f),true)
+        assertEquals(moved,filter.sample(moved,160))
+        assertEquals(moved,filter.sample(null,200))
+        val released=moved.copy(closed=false)
+        assertEquals(released,filter.sample(released,201))
+        assertNull(filter.sample(null,300))
+        assertEquals(start,filter.sample(start,320))
+    }
+    @Test fun hologramPreservesPickingAndShowsEdges() {
+        val model=labDemo()
+        val size=IntSize(640,480)
+        val fit=scaleFrame(model.faces(),size,Offset.Zero,1f)!!
+        val solid=fit.raster(model,size,-1)
+        val holo=fit.raster(model,size,-1,hologram=true)
+        assertArrayEquals(solid.ids,holo.ids)
+        assertTrue(holo.pixels.any { it==0xffa5ffff.toInt() })
+        assertTrue(holo.pixels.any { it ushr 24==190 })
+    }
     @Test fun solidPreviewMatchesTapAndShowsDemo() {
         val model=labDemo()
         val size=IntSize(900,700)

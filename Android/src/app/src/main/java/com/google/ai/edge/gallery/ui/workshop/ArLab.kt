@@ -66,6 +66,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
     var playing by remember { mutableStateOf(false) }
     var slow by remember { mutableStateOf(false) }
     var explode by remember { mutableStateOf(false) }
+    var hologram by remember { mutableStateOf(false) }
     var wire by remember { mutableStateOf(false) }
     var grip by remember { mutableStateOf<LabGrip?>(null) }
     var hands by remember { mutableStateOf(false) }
@@ -197,8 +198,8 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
             val isolated=if(mode==LabMode.Inspection && explode) model.parts.getOrNull(picked) else null
             key(title,reset,isolated) {
                 if(isolated!=null) LabStage(Project(listOf(isolated)),mode,move,false,wire,
-                    -1,null,false,false,focus,hands,null) { picked=-1 }
-                else LabStage(model,mode,move,explode,wire,picked,result?.simulation,playing,slow,focus,hands,grip) { picked=it }
+                    -1,null,false,false,focus,hands,null,hologram) { picked=-1 }
+                else LabStage(model,mode,move,explode,wire,picked,result?.simulation,playing,slow,focus,hands,grip,hologram) { picked=it }
             }
             if(!focus) {
                 Row(Modifier.fillMaxWidth().padding(12.dp).glass().padding(horizontal=6.dp),
@@ -247,7 +248,8 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                 }
                 if(tools) Box(Modifier.align(Alignment.BottomCenter).padding(bottom=148.dp).glass()) {
                     LabRow {
-                        HudKey("X-ray",wire) { wire=!wire }
+                        HudKey("Hologram",hologram) { hologram=!hologram; wire=false }
+                        HudKey("X-ray",wire) { wire=!wire; hologram=false }
                         HudKey("Explode",explode) { grip=null; explode=!explode; playing=false; picked=-1 }
                         HudKey("¼ speed",slow) { slow=!slow }
                         HudKey("History") { panel="History" }

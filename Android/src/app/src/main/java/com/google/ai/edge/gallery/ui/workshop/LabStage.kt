@@ -32,7 +32,7 @@ internal fun ScaleFrame.calibrated(span:Float):ScaleFrame {
 
 @Composable
 internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wire:Boolean,
-    picked:Int,sim:Simulation?,playing:Boolean,slow:Boolean,focus:Boolean,hands:Boolean,grip:LabGrip?,select:(Int)->Unit) {
+    picked:Int,sim:Simulation?,playing:Boolean,slow:Boolean,focus:Boolean,hands:Boolean,grip:LabGrip?,hologram:Boolean,select:(Int)->Unit) {
     var orbit by remember { mutableStateOf(Orbit()) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -59,7 +59,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         }
     }
     if(mode==LabMode.AR) {
-        DeskStage(model,move,wire,picked,sim,seconds,focus,hands,explode,grip,select)
+        DeskStage(model,move,wire,picked,sim,seconds,focus,hands,explode,grip,hologram,select)
         return
     }
     LaunchedEffect(model,sim,explode) {
@@ -88,27 +88,45 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         onDispose { worker?.close(); tracker=null; cursor=null }
     }
     val fixed=remember(grip) { rest }
-    val frame=remember(rest,bounds,pan,zoom,span,grip) {
-        scaleFrame(if(grip!=null && fixed.isNotEmpty()) fixed else rest,bounds,pan,zoom)?.let { if(span>0) it.calibrated(span) else it }
-    }?.copy(faces=faces)
-    val solid=rememberSurface(if(wire) null else frame,model,bounds,picked)
+    // Translating a fitted image needs only a draw offset, not a new depth pass.
+    // Retain full-scene rasterisation for zoomed or calibrated designs to avoid clipping.
+    val translated=zoom<=1f && span==0f && !wire
+    val offset=if(translated) pan else Offset.Zero
+    val viewport=pan-offset
+    val frame=remember(rest,bounds,viewport,zoom,span,grip,faces) {
+        scaleFrame(if(grip!=null && fixed.isNotEmpty()) fixed else rest,bounds,viewport,zoom)?.let {
+            (if(span>0) it.calibrated(span) else it).copy(faces=faces)
+        }
+    }
+    val solid=rememberSurface(if(wire) null else frame,model,bounds,picked,hologram)
+    val shift by rememberUpdatedState(offset)
     val surface by rememberUpdatedState(solid)
     val latest by rememberUpdatedState(frame)
     val choose by rememberUpdatedState(select)
+    fun hit(p:Offset):Int? {
+        val at=p-shift
+        val bitmap=surface
+        return if(bitmap!=null) bitmap.hit(at) else latest?.pick(at)
+    }
     LaunchedEffect(tracker,bounds,cameraSize,grip) {
         val worker=tracker ?: return@LaunchedEffect
         if(cameraSize.width==0) return@LaunchedEffect
         val w=cameraSize.width.toFloat()
         val h=cameraSize.height.toFloat()
         var last:Offset?=null
-        while(isActive) {
-            val pinch=worker.latest?.screen(bounds.width.toFloat(),bounds.height.toFloat(),w,h)
+        var orbiting=false
+        worker.samples.collect { sample ->
+            val pinch=sample?.screen(bounds.width.toFloat(),bounds.height.toFloat(),w,h)
             val pos=pinch?.point
             cursor=pinch
-            if(grip!=null || pos==null || !pinch.closed) last=null
-            else if(last!=null) { pan+=pos-last; last=pos }
-            else if(latest?.pick(pos)!=null) last=pos
-            delay(33)
+            val start=last
+            if(grip!=null || pos==null || !pinch.closed || measuring) last=null
+            else {
+                if(start==null) orbiting=hit(pos)==null
+                else if(orbiting) orbit=orbit.drag(pos-start,minOf(bounds.width,bounds.height).coerceAtLeast(1).toFloat())
+                else pan+=pos-start
+                last=pos
+            }
         }
     }
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { bounds=it }) {
@@ -118,11 +136,17 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         }
         if(mode.manualCamera && !failed) LiveCameraView(
             modifier=Modifier.fillMaxSize(),
-            frameMode=if(hands) LiveCameraFrameMode.Cpu else LiveCameraFrameMode.Gpu(),
+            frameMode=LiveCameraFrameMode.Gpu(analyseFrames=hands),
+            analysisReady={ tracker?.ready==true },
             onBitmap={ bitmap,proxy ->
                 try {
                     cameraSize=IntSize(bitmap.width,bitmap.height)
-                    tracker?.offer { bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888,false) }
+                    tracker?.offer {
+                        val ratio=384f/maxOf(bitmap.width,bitmap.height)
+                        if(ratio<1f) android.graphics.Bitmap.createScaledBitmap(bitmap,
+                            (bitmap.width*ratio).toInt(),(bitmap.height*ratio).toInt(),true)
+                        else bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888,false)
+                    }
                 } finally { proxy.close() }
             },
             cameraSelector=if(mode==LabMode.Front) androidx.camera.core.CameraSelector.DEFAULT_FRONT_CAMERA
@@ -161,7 +185,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                         }
                     } else if(move) pan=down.position-Offset(size.width*.5f,size.height*.79f)
                     else {
-                        val index=surface?.hit(down.position) ?: latest?.pick(down.position)
+                        val index=hit(down.position)
                         if(mode.manualCamera && index==null)
                             pan=down.position-Offset(size.width*.5f,size.height*.79f)
                         else choose(index ?: -1)
@@ -178,7 +202,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             val path=Path()
             val edge=Stroke(1.dp.toPx())
             frame?.let { f ->
-                if(solid!=null) drawImage(solid.bitmap,dstSize=bounds)
+                if(solid!=null) drawImage(solid.bitmap,dstOffset=IntOffset(offset.x.toInt(),offset.y.toInt()),dstSize=bounds)
                 if(wire) for(face in f.faces) {
                     path.reset()
                     face.vertices.forEachIndexed { i,v ->
@@ -192,7 +216,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                     drawPath(path,lerp(tint,Color.White,face.shade*.5f).copy(.36f+face.shade*.53f),style=edge)
                 }
                 if(!focus && !explode && sim==null && cog!=null && mode==LabMode.Virtual) {
-                    val at=f.origin+BenchView(orbit.yaw,orbit.pitch).project(cog.x,cog.y,cog.z)*f.scale
+                    val at=offset+f.origin+BenchView(orbit.yaw,orbit.pitch).project(cog.x,cog.y,cog.z)*f.scale
                     drawCircle(Color.Black,6.dp.toPx(),at)
                     drawCircle(Color(0xffff9955),4.dp.toPx(),at)
                 }
@@ -206,7 +230,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
                 grip.yaw=orbit.yaw
                 grip.pitch=orbit.pitch
             }
-            InteractionLayer(grip,cursor) { surface?.hit(it) ?: latest?.pick(it) }
+            InteractionLayer(grip,cursor) { hit(it) }
         }
         if(grip==null && mode.manualCamera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
             HudKey(if(measuring) "Cancel" else "100 mm reference",measuring,Modifier.background(Color(0xcc061824),androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) {
@@ -218,6 +242,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             failed -> "Camera unavailable • virtual fallback"
             grip!=null -> "Interact • press or pinch, pull and release"
             measuring -> "Tap two points 100 mm apart in the same plane"
+            hands && mode.manualCamera -> "Pinch model to move • pinch beside it to rotate"
             mode.manualCamera -> (if(mode==LabMode.Front) "Front" else "Rear")+" • tap empty space to place • screen overlay • "+if(span>0) "${span.toInt()} px / 100 mm" else "fit to view"
             sim!=null && !explode -> "${seconds.fmt()} s • simulation"
             move -> "Tap to place • drag to move"

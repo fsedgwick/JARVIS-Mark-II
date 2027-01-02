@@ -1,6 +1,11 @@
 package com.google.ai.edge.gallery.ui.workshop
 
 import android.content.Context
+import android.os.SystemClock
+import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.nio.channels.FileChannel
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import com.google.mediapipe.framework.image.BitmapImageBuilder
@@ -32,18 +37,41 @@ internal fun DrawScope.drawGesture(hand:Pinch) {
             drawCircle(tint,if(i==4 || i==8) 5.dp.toPx() else 2.dp.toPx(),joints[i])
         }
     }
-    drawCircle(tint,12.dp.toPx(),hand.point,style=Stroke(3.dp.toPx()))
+    val radius=(if(hand.closed) 9.dp else 16.dp).toPx()
+    drawCircle(tint.copy(.15f),radius+6.dp.toPx(),hand.point)
+    drawCircle(tint,radius,hand.point,style=Stroke(2.dp.toPx()))
+    drawCircle(Color.White,2.dp.toPx(),hand.point)
 }
 
 internal fun pinchDistance(ratio:Float,held:Boolean)=ratio < if(held) .62f else .32f
+
+// Smooth tiny tremors, but follow deliberate motion and release immediately.
+internal class PinchFilter {
+    private var prior:Pinch?=null
+    private var seen=0L
+    fun sample(raw:Pinch?,now:Long):Pinch? {
+        val last=prior?.takeIf { now-seen in 0L..85L }
+        if(raw==null) return last.also { prior=it }
+        seen=now
+        val output=if(last==null || raw.closed!=last.closed) raw else {
+            val d=(raw.point-last.point).getDistance()
+            val gain=(.32f+d*21f).coerceAtMost(1f)
+            raw.copy(point=last.point+(raw.point-last.point)*gain)
+        }
+        prior=output
+        return output
+    }
+}
 
 // Only the model file is downloaded. Recognition runs locally on a single worker.
 internal class LabHands(context:Context,private val status:(String)->Unit) {
     private val executor=Executors.newSingleThreadExecutor()
     private val busy=AtomicBoolean(true)
     private var detector:HandLandmarker?=null
-    @Volatile var latest:Pinch?=null
-        private set
+    private val filter=PinchFilter()
+    val samples=MutableStateFlow<Pinch?>(null)
+    val latest:Pinch? get()=samples.value
+    private var previousTime=-1L
     @Volatile private var stopped=false
     init {
         executor.execute {
@@ -61,7 +89,13 @@ internal class LabHands(context:Context,private val status:(String)->Unit) {
                         check(temp.renameTo(file))
                     } finally { temp.delete() }
                 }
-                detector=HandLandmarker.createFromFile(context,file)
+                val mapped=file.inputStream().use { it.channel.map(FileChannel.MapMode.READ_ONLY,0,file.length()) }
+                val options=HandLandmarker.HandLandmarkerOptions.builder()
+                    .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(mapped).build())
+                    .setRunningMode(RunningMode.VIDEO)
+                    .setNumHands(1)
+                    .build()
+                detector=HandLandmarker.createFromOptions(context,options)
                 status("Pinch over the model to lift • open to release")
                 busy.set(false)
             } catch(_:Exception) {
@@ -70,21 +104,30 @@ internal class LabHands(context:Context,private val status:(String)->Unit) {
         }
     }
 
+    val ready get()=!stopped && !busy.get()
+
     @Synchronized fun offer(capture:()->Bitmap) {
         if(stopped || !busy.compareAndSet(false,true)) return
-        val bitmap=capture()
+        val timestamp=maxOf(previousTime+1,SystemClock.elapsedRealtime())
+        previousTime=timestamp
+        val bitmap=try { capture() } catch(_:Exception) {
+            busy.set(false)
+            samples.value=null
+            return
+        }
         executor.execute {
             val image=BitmapImageBuilder(bitmap).build()
             try {
-                val points=detector?.detect(image)?.landmarks()?.firstOrNull()
-                latest=points?.let {
+                val points=detector?.detectForVideo(image,timestamp)?.landmarks()?.firstOrNull()
+                val raw=points?.let {
                     fun p(i:Int)=Offset(it[i].x()*bitmap.width,it[i].y()*bitmap.height)
                     val tip=(p(4)+p(8))/2f
                     val gap=(p(4)-p(8)).getDistance()/(p(5)-p(17)).getDistance().coerceAtLeast(1f)
                     Pinch(Offset(tip.x/bitmap.width,tip.y/bitmap.height),pinchDistance(gap,latest?.closed==true),it.map { landmark -> Offset(landmark.x(),landmark.y()) })
                 }
+                samples.value=filter.sample(raw,timestamp)
             } catch(_:Exception) {
-                latest=null
+                samples.value=null
                 status("Hand detection interrupted")
             } finally {
                 image.close()

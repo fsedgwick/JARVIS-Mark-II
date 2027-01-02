@@ -53,7 +53,7 @@ internal class DeskLens(val m:FloatArray,val size:IntSize,val base:DeskFootprint
 
 @Composable
 internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Simulation?,
-    time:Float,focus:Boolean,hands:Boolean,explode:Boolean,grip:LabGrip?,select:(Int)->Unit) {
+    time:Float,focus:Boolean,hands:Boolean,explode:Boolean,grip:LabGrip?,hologram:Boolean,select:(Int)->Unit) {
     val context=LocalContext.current.applicationContext
     val controls=remember { TrackingControls() }
     var matrix by remember { mutableStateOf<FloatArray?>(null) }
@@ -75,11 +75,15 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
     }
     val liveView by rememberUpdatedState(view)
     val current by rememberUpdatedState(frame)
-    val solid=rememberSurface(if(wire || view==null || frame.isEmpty()) null else ScaleFrame(frame,Offset.Zero,1f),model,bounds,picked)
+    val solid=rememberSurface(if(wire || view==null || frame.isEmpty()) null else ScaleFrame(frame,Offset.Zero,1f),model,bounds,picked,hologram)
     val surface by rememberUpdatedState(solid)
+    var liveHand by remember { mutableStateOf<Pinch?>(null) }
     DisposableEffect(hands) {
         if(hands) controls.hand=LabHands(context) { gesture=it }
-        onDispose { val old=controls.hand; controls.hand=null; old?.close(); gesture="" }
+        onDispose { val old=controls.hand; controls.hand=null; old?.close(); gesture=""; liveHand=null }
+    }
+    LaunchedEffect(hands) {
+        controls.hand?.samples?.collect { liveHand=it }
     }
     LaunchedEffect(model,sim,explode) {
         controls.height=base.height*MM/1000
@@ -118,7 +122,7 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
             val m=view
             if(m==null) {
                 controls.hovered=false
-                controls.hand?.latest?.let { drawGesture(it.screen(size.width,size.height)) }
+                liveHand?.let { drawGesture(it.screen(size.width,size.height)) }
                 return@Canvas
             }
             val lens=DeskLens(m,bounds,base,yaw)
@@ -186,11 +190,11 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
                 drawRoundRect(Color(0xdc071c2c),Offset(left,end.y-22.dp.toPx()),Size(w,44.dp.toPx()),CornerRadius(8.dp.toPx()))
                 drawContext.canvas.nativeCanvas.drawText(label,left+12.dp.toPx(),end.y+5.dp.toPx(),paint)
             }
-            val hand=controls.hand?.latest
+            val hand=liveHand
             controls.hovered=false
             if(hand!=null) {
                 val p=Offset(size.width*hand.point.x,size.height*hand.point.y)
-                controls.hovered=grip==null && frame.any { it.contains(p.x,p.y) }
+                controls.hovered=grip==null && (if(solid!=null) solid.hit(p)!=null else frame.any { it.contains(p.x,p.y) })
                 drawGesture(hand.screen(size.width,size.height))
             }
         }
@@ -209,7 +213,7 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
                     }
                 }
             }
-            InteractionLayer(grip,controls.hand?.latest?.screen(bounds.width.toFloat(),bounds.height.toFloat())) { p ->
+            InteractionLayer(grip,liveHand?.screen(bounds.width.toFloat(),bounds.height.toFloat())) { p ->
                 surface?.hit(p) ?: current.lastOrNull { it.contains(p.x,p.y) }?.index
             }
         }

@@ -43,6 +43,8 @@ private class DeskRenderer(val surface:GLSurfaceView,val session:Session,val con
     private var texture=0
     private var program=0
     private val vertices=floats(8).apply { put(floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f)); rewind() }
+    private val inverted=floats(8).apply { put(floatArrayOf(-1f,1f,1f,1f,-1f,-1f,1f,-1f)); rewind() }
+    private val readback=ByteBuffer.allocateDirect(384*384*4)
     private val uv=floats(8)
     private var last=0L
     private var held:Pose?=null
@@ -80,23 +82,23 @@ private class DeskRenderer(val surface:GLSurfaceView,val session:Session,val con
         glBindTexture(GL_TEXTURE_EXTERNAL_OES,texture)
         val p=glGetAttribLocation(program,"p")
         val t=glGetAttribLocation(program,"t")
-        vertices.rewind(); uv.rewind()
-        glVertexAttribPointer(p,2,GL_FLOAT,false,0,vertices)
+        val positions=if(flip) inverted else vertices
+        positions.rewind(); uv.rewind()
+        glVertexAttribPointer(p,2,GL_FLOAT,false,0,positions)
         glVertexAttribPointer(t,2,GL_FLOAT,false,0,uv)
         glEnableVertexAttribArray(p); glEnableVertexAttribArray(t)
         glDrawArrays(GL_TRIANGLE_STRIP,0,4)
     }
 
     private fun capture():Bitmap {
-        val w=width*480/maxOf(width,height)
-        val h=height*480/maxOf(width,height)
-        camera(w,h)
-        val bytes=ByteBuffer.allocateDirect(w*h*4)
-        glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,bytes)
-        val image=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-        image.copyPixelsFromBuffer(bytes)
-        return Bitmap.createBitmap(image,0,0,w,h,android.graphics.Matrix().apply { setScale(1f,-1f) },false)
-            .also { image.recycle() }
+        val edge=minOf(384,maxOf(width,height))
+        val w=(width*edge/maxOf(width,height)).coerceAtLeast(1)
+        val h=(height*edge/maxOf(width,height)).coerceAtLeast(1)
+        camera(w,h,true)
+        readback.clear()
+        glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,readback)
+        readback.rewind()
+        return Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(readback) }
     }
 
     override fun onDrawFrame(gl:GL10?) {
@@ -113,7 +115,7 @@ private class DeskRenderer(val surface:GLSurfaceView,val session:Session,val con
         if(frame.timestamp==0L) return
         vertices.rewind(); uv.rewind()
         frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,vertices,Coordinates2d.TEXTURE_NORMALIZED,uv)
-        if(frame.timestamp-last>85000000L) {
+        if(frame.timestamp-last>=30000000L) {
             controls.hand?.offer { capture() }
             last=frame.timestamp
         }

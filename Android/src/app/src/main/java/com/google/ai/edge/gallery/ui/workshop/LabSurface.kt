@@ -19,7 +19,7 @@ internal class RasterScratch {
     var colours=IntArray(0)
 }
 
-internal fun ScaleFrame.raster(model:Project,size:IntSize,picked:Int,scratch:RasterScratch=RasterScratch()):LabPixels {
+internal fun ScaleFrame.raster(model:Project,size:IntSize,picked:Int,scratch:RasterScratch=RasterScratch(),hologram:Boolean=false):LabPixels {
     val ratio=min(1f,900f/max(size.width,size.height).coerceAtLeast(1))
     val w=max(1,(size.width*ratio).roundToInt())
     val h=max(1,(size.height*ratio).roundToInt())
@@ -96,15 +96,29 @@ internal fun ScaleFrame.raster(model:Project,size:IntSize,picked:Int,scratch:Ras
             }
         }
     }
-    if(picked>=0) for(y in 1 until h-1) for(x in 1 until w-1) {
+    if(picked>=0 || hologram) for(y in 1 until h-1) for(x in 1 until w-1) {
         val k=y*w+x
-        if(out.ids[k].toInt()==picked && (out.ids[k]!=out.ids[k-1] || out.ids[k]!=out.ids[k+1] ||
-            out.ids[k]!=out.ids[k-w] || out.ids[k]!=out.ids[k+w])) out.pixels[k]=0xff44faff.toInt()
+        val id=out.ids[k].toInt()
+        val edge=out.ids[k]!=out.ids[k-1] || out.ids[k]!=out.ids[k+1] ||
+            out.ids[k]!=out.ids[k-w] || out.ids[k]!=out.ids[k+w]
+        if(id>=0 && id==picked && edge) out.pixels[k]=0xffffe08a.toInt()
+        else if(hologram) {
+            if(id<0) {
+                if(edge) out.pixels[k]=0x8225dbff.toInt()
+                continue
+            }
+            // Keep real depth edges, even between two faces of the same component.
+            val rim=edge || abs(depth[k]-depth[k-1])>.06f || abs(depth[k]-depth[k-w])>.06f
+            val value=(out.pixels[k] ushr 8) and 255
+            val glow=if(y%4==0) 32 else 0
+            out.pixels[k]=if(rim) 0xffa5ffff.toInt() else
+                (0xbe shl 24) or (value/6 shl 16) or (min(255,66+value*2/3+glow) shl 8) or min(255,145+value/2+glow)
+        }
     }
     return out
 }
 
-private class SurfaceInput(val frame:ScaleFrame?,val model:Project,val size:IntSize,val picked:Int)
+private class SurfaceInput(val frame:ScaleFrame?,val model:Project,val size:IntSize,val picked:Int,val hologram:Boolean)
 internal class SurfaceImage(val bitmap:ImageBitmap,val ids:ByteArray,val size:IntSize) {
     fun hit(p:Offset):Int? {
         val x=(p.x*bitmap.width/size.width).toInt()
@@ -115,16 +129,16 @@ internal class SurfaceImage(val bitmap:ImageBitmap,val ids:ByteArray,val size:In
 }
 
 @Composable
-internal fun rememberSurface(frame:ScaleFrame?,model:Project,size:IntSize,picked:Int):SurfaceImage? {
+internal fun rememberSurface(frame:ScaleFrame?,model:Project,size:IntSize,picked:Int,hologram:Boolean):SurfaceImage? {
     var image by remember { mutableStateOf<SurfaceImage?>(null) }
-    val input by rememberUpdatedState(remember(frame,model,size,picked) { SurfaceInput(frame,model,size,picked) })
+    val input by rememberUpdatedState(remember(frame,model,size,picked,hologram) { SurfaceInput(frame,model,size,picked,hologram) })
     LaunchedEffect(Unit) {
         val scratch=RasterScratch()
         snapshotFlow { input }.conflate().collect { request ->
             val f=request.frame
             image=if(f==null || request.size.width<=0 || request.size.height<=0) null
             else withContext(Dispatchers.Default) {
-                val data=f.raster(request.model,request.size,request.picked,scratch)
+                val data=f.raster(request.model,request.size,request.picked,scratch,request.hologram)
                 val bitmap=android.graphics.Bitmap.createBitmap(data.pixels,data.width,data.height,
                     android.graphics.Bitmap.Config.ARGB_8888)
                 SurfaceImage(bitmap.asImageBitmap(),data.ids,request.size)
