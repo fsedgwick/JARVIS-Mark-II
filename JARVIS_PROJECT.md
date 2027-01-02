@@ -399,3 +399,7 @@ With the hands-free session running on an unlocked tablet, say “Open Online Me
 ### Version 81 • Optional Workshop lines
 
 The permanent model size and estimated weight summary is removed. Keep Weight and the part editing sliders available on demand. Projects with saved measurements have Show Lines beside Full screen. Hide Lines switches the overlay off without editing saved data. Enabling it returns to the assembled, stationary view. Opening a project or closing Workshop resets visibility.
+
+### Version 82 • Workshop advice follow-up
+
+The question “What about ways to make this fly horizontally in the air?” now offers the existing virtual pitch estimate without editing. “Do that yourself” routes the offer through the design check and local action. Direct edit requests recognise “travels” and “flies”. The simulation is unchanged and cannot establish real flight performance.

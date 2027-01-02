@@ -53,4 +53,30 @@ class GoalsTest {
         assertEquals("measure",workshopCommand("Is the centre of gravity near the top of the triangle?",true)?.verb)
         assertEquals(triangle,triangle.edit(goal.copy(target="missing")).first)
     }
+    @Test fun spokenFlightQuestionThenFollowThrough()=runBlocking {
+        val state=WorkshopState(ProjectLibrary(folder.root.resolve("advice")),this){true}.apply {
+            visible=true
+            project=triangle
+            answer={ error("Should not need model inference") }
+        }
+        assertTrue(state.command("What about ways to make this fly horizontally in the air?",true))
+        assertEquals(triangle,state.project)
+        assertTrue(state.message.contains("estimated tilt"))
+        assertTrue(state.command("Do that yourself.",true))
+        withTimeout(5000) { while(state.building) delay(5) }
+        assertTrue(state.message,state.message.contains("Gravity"))
+        assertFalse(state.thinking)
+        assertNull(flightAdvice("how can i make this fly horizontally without changing the weight"))
+    }
+
+    @Test fun directTravelPhraseUsesWorkshop()=runBlocking {
+        val state=WorkshopState(ProjectLibrary(folder.root.resolve("direct")),this){true}.apply {
+            visible=true
+            project=triangle
+            answer={ error("Unexpected fallback") }
+        }
+        assertTrue(state.command("Jarvis, adjust this model so it travels horizontally through the air while keeping its appearance.",true))
+        withTimeout(5000) { while(state.building) delay(5) }
+        assertTrue(state.message,state.message.contains("Gravity"))
+    }
 }

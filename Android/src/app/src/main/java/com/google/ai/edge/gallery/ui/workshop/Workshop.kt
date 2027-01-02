@@ -486,6 +486,17 @@ internal class WorkshopState(
                 return true
             }
         }
+        if(visible && unlocked() && !saving && !building && confirm==null) {
+            flightAdvice(body)?.let { goal ->
+                cancelAdvice()
+                lastRequest=text.take(500)
+                priorRequest=project to text
+                suggestion=goal
+                exchange="I can check whether a virtual balance adjustment reduces estimated tilt. This cannot guarantee level flight. Say do that yourself to try it."
+                report(exchange,voice)
+                return true
+            }
+        }
         if(visible && unlocked() && !saving && !building && confirm==null && weightAdvice.matches(body)) {
             cancelAdvice()
             val option=project.lighterOption()
@@ -506,7 +517,7 @@ internal class WorkshopState(
             val (scene,request)=prior
             val original=requestBody(request).replaceFirst(instructionPrefix,"")
             // The user is approving the last visible suggestion for its original target.
-            val step=scene.proposedEdit(original) ?: suggestion
+            val step=flightAdvice(requestBody(request)) ?: scene.proposedEdit(original) ?: suggestion
             if (step!=null) {
                 project=project.copy(selected=scene.selected)
                 act(step,voice=voice)
