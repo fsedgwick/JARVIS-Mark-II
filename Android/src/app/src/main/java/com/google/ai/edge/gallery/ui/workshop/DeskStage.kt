@@ -53,7 +53,7 @@ internal class DeskLens(val m:FloatArray,val size:IntSize,val base:DeskFootprint
 
 @Composable
 internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Simulation?,
-    time:Float,focus:Boolean,hands:Boolean,explode:Boolean,select:(Int)->Unit) {
+    time:Float,focus:Boolean,hands:Boolean,explode:Boolean,grip:LabGrip?,select:(Int)->Unit) {
     val context=LocalContext.current.applicationContext
     val controls=remember { TrackingControls() }
     var matrix by remember { mutableStateOf<FloatArray?>(null) }
@@ -62,7 +62,7 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
     var gesture by remember { mutableStateOf("") }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
     var yaw by remember { mutableFloatStateOf(0f) }
-    val base=remember(model) { model.footprint() }
+    val base=remember { model.footprint() }
     val clock by rememberUpdatedState(time)
     val choose by rememberUpdatedState(select)
     var frame by remember { mutableStateOf(emptyList<Face>()) }
@@ -185,8 +185,28 @@ internal fun DeskStage(model:Project,move:Boolean,wire:Boolean,picked:Int,sim:Si
             controls.hovered=false
             if(hand!=null) {
                 val p=Offset(size.width*hand.point.x,size.height*hand.point.y)
-                controls.hovered=frame.any { it.contains(p.x,p.y) }
+                controls.hovered=grip==null && frame.any { it.contains(p.x,p.y) }
                 drawGesture(hand.screen(size.width,size.height))
+            }
+        }
+        val view=matrix
+        if(grip!=null && view!=null) {
+            val lens=DeskLens(view,bounds,base,yaw)
+            val foot=lens.point(Vertex(base.x,-base.floor,base.z))
+            val top=lens.point(Vertex(base.x,-base.floor-1f,base.z))
+            SideEffect {
+                if(foot!=null && top!=null) {
+                    val right=lens.point(Vertex(base.x+1f,-base.floor,base.z))
+                    val forward=lens.point(Vertex(base.x,-base.floor,base.z+1f))
+                    if(right!=null && forward!=null) {
+                        grip.scale=hypot(right.x-foot.x,forward.x-foot.x).coerceAtLeast(8f)
+                        grip.yaw=atan2(forward.x-foot.x,right.x-foot.x)*180f/PI.toFloat()
+                        grip.pitch=atan2(hypot(right.y-foot.y,forward.y-foot.y),foot.y-top.y)*180f/PI.toFloat()
+                    }
+                }
+            }
+            InteractionLayer(grip,controls.hand?.latest?.screen(bounds.width.toFloat(),bounds.height.toFloat())) { p ->
+                current.lastOrNull { it.contains(p.x,p.y) }?.index
             }
         }
         if(!focus || matrix==null) Text((if(preview!=null && matrix==null) "Preview only • " else "")+status+if(hands) " • $gesture" else "",

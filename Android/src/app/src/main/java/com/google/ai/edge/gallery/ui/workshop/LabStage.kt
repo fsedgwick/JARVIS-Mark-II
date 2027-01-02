@@ -32,7 +32,7 @@ internal fun ScaleFrame.calibrated(span:Float):ScaleFrame {
 
 @Composable
 internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wire:Boolean,
-    picked:Int,sim:Simulation?,playing:Boolean,slow:Boolean,focus:Boolean,hands:Boolean,select:(Int)->Unit) {
+    picked:Int,sim:Simulation?,playing:Boolean,slow:Boolean,focus:Boolean,hands:Boolean,grip:LabGrip?,select:(Int)->Unit) {
     var orbit by remember { mutableStateOf(Orbit()) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -59,7 +59,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         }
     }
     if(mode==LabMode.AR) {
-        DeskStage(model,move,wire,picked,sim,seconds,focus,hands,explode,select)
+        DeskStage(model,move,wire,picked,sim,seconds,focus,hands,explode,grip,select)
         return
     }
     LaunchedEffect(model,sim,explode) {
@@ -87,12 +87,13 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         tracker=worker
         onDispose { worker?.close(); tracker=null; cursor=null }
     }
-    val frame=remember(rest,bounds,pan,zoom,span) {
-        scaleFrame(rest,bounds,pan,zoom)?.let { if(span>0) it.calibrated(span) else it }
+    val fixed=remember(grip) { rest }
+    val frame=remember(rest,bounds,pan,zoom,span,grip) {
+        scaleFrame(if(grip!=null && fixed.isNotEmpty()) fixed else rest,bounds,pan,zoom)?.let { if(span>0) it.calibrated(span) else it }
     }?.copy(faces=faces)
     val latest by rememberUpdatedState(frame)
     val choose by rememberUpdatedState(select)
-    LaunchedEffect(tracker,bounds,cameraSize) {
+    LaunchedEffect(tracker,bounds,cameraSize,grip) {
         val worker=tracker ?: return@LaunchedEffect
         if(cameraSize.width==0) return@LaunchedEffect
         val w=cameraSize.width.toFloat()
@@ -102,7 +103,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             val pinch=worker.latest?.screen(bounds.width.toFloat(),bounds.height.toFloat(),w,h)
             val pos=pinch?.point
             cursor=pinch
-            if(pos==null || !pinch.closed) last=null
+            if(grip!=null || pos==null || !pinch.closed) last=null
             else if(last!=null) { pan+=pos-last; last=pos }
             else if(latest?.pick(pos)!=null) last=pos
             delay(33)
@@ -202,7 +203,15 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
             cursor?.let { drawGesture(it) }
             first?.let { drawCircle(Color.Yellow,5.dp.toPx(),it) }
         }
-        if(mode.manualCamera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
+        if(grip!=null) {
+            SideEffect {
+                grip.scale=frame?.scale ?: 200f
+                grip.yaw=orbit.yaw
+                grip.pitch=orbit.pitch
+            }
+            InteractionLayer(grip,cursor) { latest?.pick(it) }
+        }
+        if(grip==null && mode.manualCamera && !focus) Box(Modifier.align(Alignment.TopCenter).padding(top=72.dp)) {
             HudKey(if(measuring) "Cancel" else "100 mm reference",measuring) {
                 measuring=!measuring
                 first=null
@@ -210,6 +219,7 @@ internal fun LabStage(model:Project,mode:LabMode,move:Boolean,explode:Boolean,wi
         }
         val hint=when {
             failed -> "Camera unavailable • virtual fallback"
+            grip!=null -> "Interact • press or pinch, pull and release"
             measuring -> "Tap two points 100 mm apart in the same plane"
             mode.manualCamera -> (if(mode==LabMode.Front) "Front" else "Rear")+" • tap empty space to place • screen overlay • "+if(span>0) "${span.toInt()} px / 100 mm" else "fit to view"
             sim!=null && !explode -> "${seconds.fmt()} s • simulation"

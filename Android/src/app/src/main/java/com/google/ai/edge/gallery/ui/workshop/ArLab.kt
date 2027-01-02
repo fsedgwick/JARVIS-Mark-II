@@ -66,6 +66,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
     var slow by remember { mutableStateOf(false) }
     var explode by remember { mutableStateOf(false) }
     var wire by remember { mutableStateOf(false) }
+    var grip by remember { mutableStateOf<LabGrip?>(null) }
     var hands by remember { mutableStateOf(false) }
     var move by remember { mutableStateOf(false) }
     var picked by remember { mutableIntStateOf(-1) }
@@ -78,6 +79,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
         if(voice) state.speak(text)
     }
     fun clear() {
+        grip=null
         generation++
         result=null
         playing=false
@@ -168,6 +170,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
             body in listOf("close augmented reality","close ar lab","go home") -> close()
             body.startsWith("load ") -> load(body.removePrefix("load ").removePrefix("my ").removePrefix("project "),true)
             body in listOf("place it on my desk","place it on the desk","place it on the table","place it here") -> {
+                grip=null
                 mode=LabMode.AR
                 move=true
                 notice("Scan the desk and tap the surface.",true)
@@ -193,8 +196,8 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
             val isolated=if(mode==LabMode.Inspection && explode) model.parts.getOrNull(picked) else null
             key(title,reset,isolated) {
                 if(isolated!=null) LabStage(Project(listOf(isolated)),mode,move,false,wire,
-                    -1,null,false,false,focus,hands) { picked=-1 }
-                else LabStage(model,mode,move,explode,wire,picked,result?.simulation,playing,slow,focus,hands) { picked=it }
+                    -1,null,false,false,focus,hands,null) { picked=-1 }
+                else LabStage(model,mode,move,explode,wire,picked,result?.simulation,playing,slow,focus,hands,grip) { picked=it }
             }
             if(!focus) {
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xee020c19),Color.Transparent)))
@@ -204,6 +207,7 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                         LabRow {
                             LabMode.entries.forEach { m ->
                                 HudKey(if(m==LabMode.AR) "AR • 1:1" else if(m==LabMode.Camera) "Rear" else m.name,mode==m) {
+                                    grip=null
                                     mode=m
                                     panel=""
                                     drawer=false
@@ -230,6 +234,17 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                 }
                 Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass().padding(5.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    HudKey("Interact",grip!=null) {
+                        if(grip!=null) { grip=null; message="" }
+                        else {
+                            clear()
+                            drawer=false; panel=""; move=false; explode=false
+                            message="Press or pinch a part • drag and release"
+                            grip=LabGrip(model) { scene,label ->
+                                if(grip!=null) { model=scene; picked=scene.selected; message=label }
+                            }
+                        }
+                    }
                     HudKey("Run simulation",true) { runTest(trial) }
                     HudKey("${trial.title}  ▴",drawer) { panel=""; drawer=!drawer }
                     Box(Modifier.weight(1f,fill=false)) {
@@ -238,11 +253,11 @@ internal fun ArLab(state:WorkshopState,close:()->Unit) {
                                 HudKey(if(playing) "Pause" else "Resume") { playing=!playing; explode=false }
                                 HudKey("¼ speed",slow) { slow=!slow }
                             }
-                            HudKey(if(move) "Rotate" else "Move",move) { move=!move }
+                            HudKey(if(move) "Rotate" else "Move",move) { grip=null; move=!move }
 
-                            HudKey("Parts",panel=="Parts") { drawer=false; panel=if(panel=="Parts") "" else "Parts" }
+                            HudKey("Parts",panel=="Parts") { grip=null; drawer=false; panel=if(panel=="Parts") "" else "Parts" }
                             HudKey("X-ray",wire) { wire=!wire }
-                            HudKey("Explode",explode) { explode=!explode; playing=false; picked=-1 }
+                            HudKey("Explode",explode) { grip=null; explode=!explode; playing=false; picked=-1 }
                             HudKey("Reset") {
                                 model=projects[title] ?: requireNotNull(Project().generate("arm"))
                                 clear(); reset++; picked=-1; explode=false; move=false; slow=false; settings=Conditions()

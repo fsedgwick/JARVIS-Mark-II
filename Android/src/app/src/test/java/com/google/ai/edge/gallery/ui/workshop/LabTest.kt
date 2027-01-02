@@ -6,6 +6,51 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LabTest {
+    @Test fun buttonReleasesSwitchLatchesAndOriginalSurvives() {
+        val scene=Project(listOf(Part("Push","Button"),Part("Power","Switch")))
+        var copy=scene
+        val grip=LabGrip(scene) { p,_ -> copy=p }
+        grip.down(0,Offset.Zero,true)
+        assertEquals(1f,copy.parts[0].output,0f)
+        grip.down(1,Offset.Zero,false)
+        grip.release(false)
+        assertEquals(1f,copy.parts[0].output,0f)
+        grip.release(true)
+        assertEquals(scene.parts,copy.parts)
+        grip.down(1,Offset.Zero,false)
+        grip.drag(Offset(60f,0f),false)
+        grip.release(false)
+        assertEquals(1f,copy.parts[1].output,0f)
+        assertEquals(0f,scene.parts[1].output,0f)
+        grip.down(1,Offset.Zero,false)
+        grip.release(false)
+        assertEquals(scene.parts,copy.parts)
+    }
+    @Test fun pullKeepsTargetAndMovesLinkedParts() {
+        val scene=Project(listOf(Part("Base"),Part("Rail"),Part("Light","LED")),links=listOf(
+            Link("Rail","Base","slider","x",20f),Link("Light","Rail","fixed")))
+        var copy=scene
+        val grip=LabGrip(scene) { p,_ -> copy=p }
+        grip.down(1,Offset.Zero,false)
+        grip.down(2,Offset.Zero,false)
+        repeat(8) { grip.drag(Offset(300f,0f),false) }
+        grip.release(false)
+        assertEquals(0f,copy.parts[0].x,0f)
+        grip.down(1,Offset.Zero,false)
+        grip.drag(Offset(300f,0f),false)
+        grip.release(false)
+        assertEquals(.4f,copy.parts[1].x,.001f)
+        assertEquals(.4f,copy.parts[2].x,.001f)
+        assertEquals(0f,copy.parts[2].output,0f)
+    }
+    @Test fun hingeTurnsAboutParentAndPistonExtends() {
+        val scene=Project(listOf(Part("Pin"),Part("Door",x=1f),Part("Ram","Piston")),
+            links=listOf(Link("Door","Pin","hinge","z",90f)))
+        val swung=scene.manipulate(1,Offset(2f,0f),true,0f,0f)
+        assertEquals(1f,swung.parts[1].y,.001f)
+        assertEquals(0f,swung.parts[1].x,.001f)
+        assertEquals(1f,scene.manipulate(2,Offset(0f,-2f),true,0f,0f).parts[2].output,0f)
+    }
     @Test fun manualCameraModesKeepPreviewAndHandAligned() {
         assertTrue(LabMode.Camera.manualCamera)
         assertTrue(LabMode.Front.manualCamera)

@@ -6,7 +6,7 @@ internal class Extra(val keywords:String, w:Int,h:Int,d:Int,fill:Double,
     val housing=Housing(w/MM,h/MM,d/MM,fill)
 }
 
-internal class Detail(private val colour:String, private val pieces:MutableList<Part>) {
+internal class Detail(private val colour:String, private val pieces:MutableList<Part>,val pressed:Boolean=false) {
     fun box(w:Float,h:Float,d:Float,x:Float=0f,y:Float=0f,z:Float=0f,c:String=colour, angle:Float=0f) {
         pieces.add(Part("","Cube",x,y,z,w,h,d,c,rz=angle))
     }
@@ -48,10 +48,10 @@ internal val extras=linkedMapOf(
         box(.77f,.04f,.69f,y=.48f,c="blue")
     },
     "Switch" to Extra("toggle rocker power electronics",18,22,12,.47,"ABS") {
-        pins(3); box(1f,.4f,1f,y=.02f); box(.34f,.46f,.38f,y=.24f,c="silver",angle=18f)
+        pins(3); box(1f,.4f,1f,y=.02f); box(.34f,.46f,.38f,y=.24f,c="silver",angle=if(pressed) -18f else 18f)
     },
     "Button" to Extra("pushbutton push tactile input",16,18,16,.48,"ABS") {
-        pins(2); box(1f,.38f,1f,y=.06f); round(.7f,.25f,.375f,"red")
+        pins(2); box(1f,.38f,1f,y=.06f); round(.7f,.25f,if(pressed) .23f else .375f,if(pressed) "green" else "red")
     },
     "Resistor" to Extra("resistance ohm electronics axial",5,34,5,.17,"Copper") {
         round(.14f,1f,0f,"silver"); round(.96f,.44f)
