@@ -1,0 +1,48 @@
+name: Verify and stage signed JARVIS 84
+on:
+  push:
+    branches: [fix/workshop-playback]
+    paths: [.github/workflows/stage-84.yml]
+permissions:
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify original signed package and attach to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: fsedgwick/JARVIS-Mark-II
+        run: |
+          set -euo pipefail
+          while read -r blob; do
+            gh api "repos/$GH_REPO/git/blobs/$blob" -H 'Accept: application/vnd.github.raw+json' >> JARVIS-84.zip
+          done <<'BLOBS'
+          f0308ce70da3f8960f49ea7485106ba00eb08062
+          8176ddc52b550636c59bb413f9adcc68c351d83a
+          464f5e6393ec1b5d8c2eb3e936f9a89e822c820a
+          30ae44550f26d3464942459f9b790bdcb09aa647
+          e5c0c1cdcb3abe0338a033615e7e3cf4b531d3e7
+          1ed55e52f9ab27e1b5ff48d27fec8badb7ef14ef
+          7be0852c4e024c7ee57e08682564c541d5a662fa
+          49e0a929253f7b2f8f6ccd4e2ea203f77ab01bb3
+          97e5506f66cdf3d50ece715461dd7dd34939fd9d
+          34b42b61444a480e04eefe0c9cf07bff1925a562
+          55efefa682614c2205dc4412309bd211e6b42aa2
+          dd56d38f4997051a3dba40be7472e5835831aa9f
+          808bf6c6bae3697535d05c5800b0e64732df8f83
+          eaf182a2e2ebba4abb243766b98bf5a5ef031903
+          85cf2375baf6c7d5cd7aa7f519f6fe567bf08355
+          041c552ae0f104805a52b1469fd9103d30eea199
+          68e00b69c51050f96de724a8dd389a2c5407a45c
+          7ca16a816217795e1fcfa7687a0a0f25e0a6884b
+          9525025eb0d04ee5fc47791a96144bb12ac56e37
+          39ffb9df90a2ebf2130282fa7322d02c81e771e2
+          96187a65bc468fa4143997d5f96644749dcbf81f
+          e96bfd83d9046d12fd4d67afb34812a2b6450adf
+          BLOBS
+          echo 'fa2f31ad3f3203cc3854102e51672492315d1491153e77ee6ff58151bc6830eb  JARVIS-84.zip' | sha256sum -c -
+          unzip JARVIS-84.zip
+          echo '39d1cc91467bc825f475d68279b45dcf52de74f3ef67009b9d952839bd8fbb4f  JARVIS-84.apk' | sha256sum -c -
+          test "$(gh release view jarvis-84 --json isDraft --jq .isDraft)" = true
+          gh release upload jarvis-84 JARVIS-84.apk JARVIS-84.zip
